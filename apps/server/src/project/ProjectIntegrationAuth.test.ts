@@ -133,6 +133,10 @@ it.effect(
       const auth = yield* Auth.ProjectIntegrationAuth;
       const settings = yield* Settings.ServerSettingsService;
       const prompt = yield* auth.start({ projectId, provider: "supabase", redirectUri });
+      const registration = JSON.parse(fixture.requests[0]!.body);
+      expect(registration.scope.split(" ")).toEqual(
+        expect.arrayContaining(["database:read", "database:write"]),
+      );
       const url = new URL(prompt.url);
       expect(url.origin).toBe("https://api.supabase.com");
       expect(url.searchParams.get("code_challenge_method")).toBe("S256");
@@ -203,6 +207,33 @@ it.effect(
       expect(new URLSearchParams(tokenRequests[1]?.body).get("refresh_token")).toBe(
         "private-refresh-1",
       );
+      const reauthorization = yield* auth.start({
+        projectId,
+        provider: "supabase",
+        redirectUri,
+        connectionId: prompt.id,
+      });
+      yield* auth.complete(new URLSearchParams({ state: reauthorization.id, code: "new-code" }));
+      yield* auth.wait({ projectId, id: reauthorization.id });
+      const reconnected = (yield* settings.getSettings).projectIntegrations[projectId]!.supabase;
+      expect(Object.keys(reconnected)).toEqual([prompt.id]);
+      expect(reconnected[prompt.id]?.branch?.projectRef).toBe("development");
+      expect(yield* auth.accessToken(projectId, "supabase", prompt.id)).toBe("private-access-3");
+      const removed = yield* auth.start({
+        projectId,
+        provider: "supabase",
+        redirectUri,
+        connectionId: prompt.id,
+      });
+      yield* settings.updateSettings({
+        projectIntegrations: { [projectId]: { supabase: {}, github: null } },
+      });
+      expect(
+        (yield* auth
+          .complete(new URLSearchParams({ state: removed.id, code: "late-code" }))
+          .pipe(Effect.flip)).code,
+      ).toBe("connection_not_found");
+      expect((yield* settings.getSettings).projectIntegrations[projectId]?.supabase).toEqual({});
     }).pipe(Effect.provide(fixture.layer));
   },
 );

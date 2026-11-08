@@ -37,12 +37,14 @@ export function ProjectIntegrationSignInRow({
   environmentId,
   projectId,
   provider,
+  connectionId,
   label,
   disabled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly provider: "supabase" | "github";
+  readonly connectionId?: string;
   readonly label: string;
   readonly disabled: boolean;
 }) {
@@ -83,6 +85,7 @@ export function ProjectIntegrationSignInRow({
       input: {
         projectId,
         provider,
+        ...(connectionId === undefined ? {} : { connectionId }),
         redirectUri: new URL(
           "api/project-integrations/oauth/callback",
           baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`,
@@ -117,7 +120,9 @@ export function ProjectIntegrationSignInRow({
           ? "Starting…"
           : pending !== null
             ? (pending.userCode ?? "Waiting…")
-            : "Sign in"
+            : connectionId === undefined
+              ? "Sign in"
+              : "Reconnect"
       }
       disabled={disabled || !allowed || !baseUrl}
       onPress={() => {

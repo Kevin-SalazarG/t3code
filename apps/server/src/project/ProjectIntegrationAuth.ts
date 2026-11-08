@@ -74,6 +74,7 @@ interface Pending {
   readonly prompt: ProjectIntegrationSignInPrompt;
   readonly done: Deferred.Deferred<void, ProjectIntegrationsError>;
   readonly oauth?: {
+    readonly connectionId?: string;
     readonly clientId: string;
     readonly clientSecret: string;
     readonly verifier: string;
@@ -179,25 +180,31 @@ const make = Effect.gen(function* () {
     projectId: ProjectId,
     connectionId: string,
     session: typeof OAuthSession.Type,
+    reconnect: boolean,
   ) {
     const oauthSession = yield* encodeOAuthSession(session).pipe(
       Effect.mapError(() => new ProjectIntegrationsError({ code: "persistence" })),
     );
-    yield* store.modify(projectId, (config) =>
-      Effect.succeed({
+    yield* store.modify(projectId, (config) => {
+      const existing = Object.hasOwn(config.supabase, connectionId)
+        ? config.supabase[connectionId]
+        : undefined;
+      if (reconnect && !existing)
+        return Effect.fail(new ProjectIntegrationsError({ code: "connection_not_found" }));
+      return Effect.succeed({
         ...config,
         supabase: {
           ...config.supabase,
           [connectionId]: {
-            label: `Supabase ${Object.keys(config.supabase).length + 1}`,
+            label: existing?.label ?? `Supabase ${Object.keys(config.supabase).length + 1}`,
             accessToken: "",
             oauthSession,
-            project: null,
-            branch: null,
+            project: existing?.project ?? null,
+            branch: existing?.branch ?? null,
           },
         },
-      }),
-    );
+      });
+    });
   });
   const saveGithub = Effect.fn("ProjectIntegrationAuth.saveGithub")(function* (
     projectId: ProjectId,
@@ -232,7 +239,13 @@ const make = Effect.gen(function* () {
   const start = Effect.fn("ProjectIntegrationAuth.start")(function* (
     input: ProjectIntegrationSignInInput,
   ) {
-    const { project } = yield* read(input.projectId);
+    const { project, config } = yield* read(input.projectId);
+    if (input.connectionId !== undefined) {
+      if (input.provider !== "supabase")
+        return yield* new ProjectIntegrationsError({ code: "invalid_selection" });
+      if (!Object.hasOwn(config.supabase, input.connectionId))
+        return yield* new ProjectIntegrationsError({ code: "connection_not_found" });
+    }
     const now = yield* Clock.currentTimeMillis;
     for (const [id, entry] of pending)
       if (entry.prompt.expiresAt < now) {
@@ -270,7 +283,7 @@ const make = Effect.gen(function* () {
             grant_types: ["authorization_code", "refresh_token"],
             response_types: ["code"],
             token_endpoint_auth_method: "client_secret_basic",
-            scope: "organizations:read projects:read environment:read",
+            scope: "organizations:read projects:read environment:read database:read database:write",
           }),
         ),
         RegisteredClient,
@@ -291,6 +304,7 @@ const make = Effect.gen(function* () {
         done,
         consumed: false,
         oauth: {
+          ...(input.connectionId === undefined ? {} : { connectionId: input.connectionId }),
           clientId: client.client_id,
           clientSecret: client.client_secret,
           verifier,
@@ -474,14 +488,19 @@ const make = Effect.gen(function* () {
         );
         if (pending.get(entry.prompt.id) !== entry)
           return yield* new ProjectIntegrationsError({ code: "auth_cancelled" });
-        yield* saveSupabase(entry.projectId, entry.prompt.id, {
-          provider: "supabase",
-          clientId: oauth.clientId,
-          clientSecret: oauth.clientSecret,
-          accessToken: tokens.access_token,
-          refreshToken: tokens.refresh_token ?? "",
-          expiresAt: (yield* Clock.currentTimeMillis) + (tokens.expires_in ?? 3600) * 1000,
-        });
+        yield* saveSupabase(
+          entry.projectId,
+          oauth.connectionId ?? entry.prompt.id,
+          {
+            provider: "supabase",
+            clientId: oauth.clientId,
+            clientSecret: oauth.clientSecret,
+            accessToken: tokens.access_token,
+            refreshToken: tokens.refresh_token ?? "",
+            expiresAt: (yield* Clock.currentTimeMillis) + (tokens.expires_in ?? 3600) * 1000,
+          },
+          oauth.connectionId !== undefined,
+        );
       }),
     );
     if (result._tag === "Failure") {

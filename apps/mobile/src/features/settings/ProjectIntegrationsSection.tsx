@@ -253,6 +253,14 @@ function SupabaseConnection({
           })
         }
       />
+      <ProjectIntegrationSignInRow
+        environmentId={target.environmentId}
+        projectId={target.projectId}
+        provider="supabase"
+        connectionId={id}
+        label="Database access"
+        disabled={disabled}
+      />
     </>
   );
 }

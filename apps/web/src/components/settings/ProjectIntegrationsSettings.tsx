@@ -257,6 +257,15 @@ function SupabaseConnection({
           </Select>
         }
       />
+      <ProjectIntegrationSignInRow
+        environmentId={target.environmentId}
+        projectId={target.projectId}
+        provider="supabase"
+        connectionId={connectionId}
+        title="Database access"
+        description="Authorize database queries and migrations while keeping this project's selected branch."
+        disabled={disabled}
+      />
     </>
   );
 }
