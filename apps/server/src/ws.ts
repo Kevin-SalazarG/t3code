@@ -1,4 +1,5 @@
 import * as ProjectIntegrationAuth from "./project/ProjectIntegrationAuth.ts";
+import * as SupabaseDatabase from "./project/SupabaseDatabase.ts";
 import * as ProjectIntegrations from "./project/ProjectIntegrations.ts";
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -3531,6 +3532,7 @@ export const layer = Layer.unwrap(
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const integrations = yield* ProjectIntegrations.ProjectIntegrations;
     const integrationAuth = yield* ProjectIntegrationAuth.ProjectIntegrationAuth;
+    const supabaseDatabase = yield* SupabaseDatabase.SupabaseDatabase;
     const garrsService = yield* GarrsService.GarrsService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -3626,6 +3628,7 @@ export const layer = Layer.unwrap(
                 Layer.succeed(ProjectIntegrationAuth.ProjectIntegrationAuth, integrationAuth),
               ),
               Layer.provide(Layer.succeed(ProjectIntegrations.ProjectIntegrations, integrations)),
+              Layer.provide(Layer.succeed(SupabaseDatabase.SupabaseDatabase, supabaseDatabase)),
               Layer.provide(Layer.succeed(GarrsService.GarrsService, garrsService)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(

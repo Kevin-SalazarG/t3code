@@ -99,6 +99,7 @@ const make = Effect.gen(function* () {
       path: string,
       token: string,
       schema: S,
+      noBranches = false,
     ) {
       const response = yield* http
         .execute(
@@ -114,7 +115,8 @@ const make = Effect.gen(function* () {
           ),
         )
         .pipe(Effect.mapError(() => new ProjectIntegrationsError({ code: "unavailable" })));
-      if (response.status < 200 || response.status >= 300) {
+      const branchingDisabled = noBranches && response.status === 422;
+      if ((response.status < 200 || response.status >= 300) && !branchingDisabled) {
         const code =
           response.status === 401
             ? "credentials"
@@ -127,9 +129,11 @@ const make = Effect.gen(function* () {
                   : "unavailable";
         return yield* new ProjectIntegrationsError({ code });
       }
-      const body = yield* response.json.pipe(
-        Effect.mapError(() => new ProjectIntegrationsError({ code: "invalid_response" })),
-      );
+      const body = branchingDisabled
+        ? []
+        : yield* response.json.pipe(
+            Effect.mapError(() => new ProjectIntegrationsError({ code: "invalid_response" })),
+          );
       return yield* Schema.decodeEffect(schema)(body).pipe(
         Effect.mapError(() => new ProjectIntegrationsError({ code: "invalid_response" })),
       );
@@ -162,6 +166,7 @@ const make = Effect.gen(function* () {
       `/v1/projects/${encodeURIComponent(connection.project.ref)}/branches`,
       token,
       ApiBranches,
+      true,
     );
     if (branches.some((branch) => branch.parent_project_ref !== connection.project?.ref))
       return yield* new ProjectIntegrationsError({ code: "invalid_response" });

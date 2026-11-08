@@ -30,6 +30,7 @@ const development = {
 const setup = (
   options: {
     readonly status?: number;
+    readonly branchStatus?: number;
     readonly branches?: ReadonlyArray<typeof development>;
     readonly missingProject?: boolean;
     readonly rotateOnAccess?: boolean;
@@ -52,7 +53,11 @@ const setup = (
                 : { full_name: "acme/app" };
       return HttpClientResponse.fromWeb(
         request,
-        Response.json(body, { status: options.status ?? 200 }),
+        Response.json(body, {
+          status: route.endsWith("/branches")
+            ? (options.branchStatus ?? options.status ?? 200)
+            : (options.status ?? 200),
+        }),
       );
     }),
   );
@@ -259,14 +264,16 @@ it.effect.each([
 
 it.effect.each([
   "main",
+  "branching-disabled",
   "foreign-parent",
   "missing-project",
   "cli-account",
   "oauth-refresh",
 ] as const)("validates integration selection: %s", (scenario) => {
   const fixture = setup({
+    branchStatus: scenario === "branching-disabled" ? 422 : 200,
     branches:
-      scenario === "main"
+      scenario === "main" || scenario === "branching-disabled"
         ? []
         : scenario === "foreign-parent"
           ? [{ ...development, parent_project_ref: "foreign" }]

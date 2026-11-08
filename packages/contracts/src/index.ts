@@ -76,3 +76,4 @@ export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
 
 export * from "./projectIntegrations.ts";
+export * from "./supabaseDatabase.ts";

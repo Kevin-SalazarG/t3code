@@ -1,4 +1,5 @@
 import * as ProjectIntegrationAuth from "./project/ProjectIntegrationAuth.ts";
+import * as SupabaseDatabase from "./project/SupabaseDatabase.ts";
 import * as ProjectIntegrationStore from "./project/ProjectIntegrationStore.ts";
 import * as ProjectIntegrations from "./project/ProjectIntegrations.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
@@ -802,6 +803,7 @@ const layerMakeRoutes = Layer.mergeAll(
   // Garrs team work: outbox effects, run endings and recovery after a restart.
   Layer.effectDiscard(GarrsService.GarrsService.pipe(Effect.flatMap((garrs) => garrs.start()))),
 ).pipe(
+  Layer.provideMerge(SupabaseDatabase.layer),
   // One instance shared by Settings and clients (WebSocket) and team members (/mcp).
   Layer.provide(ProjectIntegrations.layer.pipe(Layer.provide(SecretResolver.layer))),
   Layer.provideMerge(ProjectIntegrationAuth.layer.pipe(Layer.provide(SecretResolver.layer))),

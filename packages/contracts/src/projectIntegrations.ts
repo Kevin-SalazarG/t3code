@@ -176,6 +176,7 @@ export function projectIntegrationContext(config: ProjectIntegrations): string {
 export const ProjectIntegrationSignInInput = Schema.Struct({
   projectId: ProjectId,
   provider: Schema.Literals(["supabase", "github"]),
+  connectionId: Schema.optionalKey(IntegrationId),
   redirectUri: Schema.String,
 });
 export type ProjectIntegrationSignInInput = typeof ProjectIntegrationSignInInput.Type;

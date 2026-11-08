@@ -215,4 +215,5 @@ Credentials and refresh tokens stay in the environment's secret store.
 Connections belong to the selected project on its environment. Agents receive
 project references and selected branches with their turns and can consult
 `project_integrations` for current configuration or live Supabase branches.
+For ordinary project agents, see [database queries and migrations](project-settings.md#project-connections).
 Unlink a connection from the same settings section to remove it from the project.

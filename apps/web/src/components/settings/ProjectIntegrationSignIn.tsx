@@ -48,6 +48,7 @@ export function ProjectIntegrationSignInRow({
   environmentId,
   projectId,
   provider,
+  connectionId,
   title,
   description,
   disabled,
@@ -55,6 +56,7 @@ export function ProjectIntegrationSignInRow({
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly provider: "supabase" | "github";
+  readonly connectionId?: string;
   readonly title: string;
   readonly description: ReactNode;
   readonly disabled: boolean;
@@ -77,6 +79,7 @@ export function ProjectIntegrationSignInRow({
       input: {
         projectId,
         provider,
+        ...(connectionId === undefined ? {} : { connectionId }),
         redirectUri: new URL(
           "api/project-integrations/oauth/callback",
           baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`,
@@ -157,7 +160,11 @@ export function ProjectIntegrationSignInRow({
             onClick={() => void signIn()}
           >
             {state.status === "starting" ? <Spinner /> : null}
-            {state.status === "failed" ? "Try again" : `Sign in with ${name}`}
+            {state.status === "failed"
+              ? "Try again"
+              : connectionId === undefined
+                ? `Sign in with ${name}`
+                : "Reconnect"}
           </Button>
         )
       }
