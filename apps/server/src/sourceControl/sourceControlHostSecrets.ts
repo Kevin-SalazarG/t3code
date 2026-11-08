@@ -120,7 +120,11 @@ export const invalidateSettingsSecrets = Effect.fn("SettingsSecrets.invalidate")
   settings: Effect.Effect<
     Pick<
       ServerSettings,
-      "sourceControlHosts" | "usageLimitSources" | "easDeviceHosts" | "simlockDeviceHosts"
+      | "sourceControlHosts"
+      | "usageLimitSources"
+      | "easDeviceHosts"
+      | "simlockDeviceHosts"
+      | "cloudSpeechCredentials"
     > &
       Partial<Pick<ServerSettings, "projectIntegrations">>,
     E
@@ -141,6 +145,7 @@ export const invalidateSettingsSecrets = Effect.fn("SettingsSecrets.invalidate")
           ({ reference }) => reference,
         ),
       ]),
+      ...Object.values(current.cloudSpeechCredentials).filter(isSecretReference),
     ]),
     Effect.orElseSucceed(() => undefined),
   );
