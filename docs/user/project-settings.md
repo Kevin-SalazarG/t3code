@@ -62,6 +62,41 @@ back. On mobile, both are in **Settings → Projects → Organize**.
 
 A project on several machines must have every machine connected to pin or archive it.
 
+## Project connections
+
+In **Settings → Projects → Integrations**, sign in to Supabase and select a project
+and branch. You can link several Supabase projects. Sign in to GitHub separately
+to choose its account and repository; its Git branch does not select your Supabase
+branch. Connections belong to the project on the selected environment.
+
+Ask an agent connected to T3's tools to inspect tables, query data, or create and
+apply a migration using the linked connection. For example: “Show the tables in
+the linked dev database” or “Create and apply a migration adding a title to widgets.”
+Database changes require a full-access thread outside plan mode and your
+authorization for the requested change. Queries use Supabase's administrative
+read-only role, so they can see data beyond an individual app user's RLS access.
+Credentials stay on the environment; you do not need to paste them into the chat.
+
+For connections authorized before database operations were added, use
+**Database access → Reconnect** and approve the additional database permissions.
+This keeps the selected project and branch. Personal access tokens need database
+access too. Unlink removes the connection from this project.
+
+Migrations are SQL files in your thread's checkout under `supabase/migrations`.
+The agent creates the file first and applies its reviewed checksum to the selected
+database, keeping its version in Supabase's migration history. Apply pending files
+in order. To promote a change, keep the same file and select the destination
+Supabase branch. If the destination changes or disappears, the operation stops.
+
+The runner supports transactional SQL. Use Supabase CLI for nontransactional
+migrations, including concurrent index creation. A failed SQL statement rolls back
+database changes and the history entry together; sequence values and external
+effects are outside that guarantee. Avoid running another migration tool at the
+same time. Existing history with different recorded statements, including statements
+split differently by another tool, requires reconciliation rather than overwriting.
+After a connection timeout, inspect history and the resulting state before retrying
+the same file. Reverse a change with a new migration.
+
 ## Worktree branch names
 
 In **Settings → Worktrees → Worktree branch naming**, choose a static prefix,
