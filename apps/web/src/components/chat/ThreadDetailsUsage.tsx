@@ -46,6 +46,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "../usage/usageProviders";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
 const PACE_LABEL: Record<LimitPace, string> = {
@@ -409,6 +410,11 @@ function ContextRow({
               ? `${used} of ${formatContextWindowTokens(maxTokens)} tokens used`
               : `${used} tokens used`}
           </span>
+          {usage.autoCompactThreshold != null && usage.autoCompactThreshold > 0 ? (
+            <span className="text-muted-foreground">
+              {formatContextWindowCompactionMessage(usage.autoCompactThreshold)}
+            </span>
+          ) : null}
           {growth !== null && growth !== 0 ? (
             <span className="text-muted-foreground">
               {growth > 0 ? "Grew" : "Shrank"} {formatContextWindowTokens(Math.abs(growth))} since
