@@ -87,11 +87,11 @@ const setup = Effect.gen(function* () {
   const cache = (yield* provide(
     makeWorktreeCheckoutCache({ cacheDir: worktreeCheckoutCacheDir, execute: driver.execute }),
   ))!;
-  const create = (name: string, refName = "main", fastCheckout = true) =>
+  const create = (name: string, refName = "main", fastCheckout = true, disableHooks = false) =>
     provide(
       driver.createWorktree(
         { cwd: repo, refName, newRefName: name, path: NodePath.join(root, name) },
-        { fastCheckout },
+        { fastCheckout, disableHooks },
       ),
     ).pipe(Effect.map(({ worktree }) => worktree.path));
   // Whether the last creation of `name` checked out with Git rather than cloning.
@@ -212,6 +212,10 @@ describe.skipIf(!symlinksSupported)("worktree checkout cache", () => {
       assert.isFalse(fixture.checkedOutWithGit("fast"));
       const commit = sh(fixture.repo, ["rev-parse", "main"]);
       assert.equal(NodeFS.readFileSync(marker, "utf8").trim(), `${"0".repeat(40)} ${commit} 1`);
+      NodeFS.rmSync(marker);
+      yield* fixture.create("suppressed", "main", true, true);
+      assert.isTrue(fixture.checkedOutWithGit("suppressed"));
+      assert.isFalse(NodeFS.existsSync(marker));
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
