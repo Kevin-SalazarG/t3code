@@ -1,4 +1,5 @@
 import * as ProjectIntegrationAuth from "./project/ProjectIntegrationAuth.ts";
+import * as ProjectIntegrationCredentials from "./project/ProjectIntegrationCredentials.ts";
 import * as SupabaseDatabase from "./project/SupabaseDatabase.ts";
 import * as ProjectIntegrationStore from "./project/ProjectIntegrationStore.ts";
 import * as ProjectIntegrations from "./project/ProjectIntegrations.ts";
@@ -806,7 +807,12 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provideMerge(SupabaseDatabase.layer),
   // One instance shared by Settings and clients (WebSocket) and team members (/mcp).
   Layer.provide(ProjectIntegrations.layer.pipe(Layer.provide(SecretResolver.layer))),
-  Layer.provideMerge(ProjectIntegrationAuth.layer.pipe(Layer.provide(SecretResolver.layer))),
+  Layer.provideMerge(
+    ProjectIntegrationAuth.layer.pipe(
+      Layer.provide(ProjectIntegrationCredentials.layer),
+      Layer.provide(SecretResolver.layer),
+    ),
+  ),
   Layer.provideMerge(ProjectIntegrationStore.layer),
   Layer.provide(GarrsService.layer.pipe(Layer.provide(GarrsStore.layer))),
   Layer.provideMerge(GarrsStore.layer),

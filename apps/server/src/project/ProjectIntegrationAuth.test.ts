@@ -17,6 +17,7 @@ import * as Settings from "../serverSettings.ts";
 import * as IntegrationStore from "./ProjectIntegrationStore.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as Auth from "./ProjectIntegrationAuth.ts";
+import * as Credentials from "./ProjectIntegrationCredentials.ts";
 
 const projectId = ProjectId.make("oauth-project");
 const redirectUri = "http://localhost:3773/api/project-integrations/oauth/callback";
@@ -52,6 +53,7 @@ const setup = (
   return {
     requests,
     layer: Auth.layer.pipe(
+      Layer.provideMerge(Credentials.layer),
       Layer.provideMerge(IntegrationStore.layer),
       Layer.provideMerge(
         Layer.mergeAll(
