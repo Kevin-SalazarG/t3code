@@ -1,3 +1,4 @@
+import { projectGitHubEnvironment } from "@t3tools/shared/projectGitHubEnvironment";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { revertCodexThread } from "../../provider/CodexThreadRevert.ts";
@@ -1437,6 +1438,8 @@ export function codexThreadRuntimeParams(input: {
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly garrsMcpServers?: ReadonlyArray<string>;
+  readonly environment?: NodeJS.ProcessEnv;
+  readonly platform?: NodeJS.Platform;
 }): {
   readonly cwd?: string;
   readonly model?: string;
@@ -1458,6 +1461,19 @@ export function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
+      ...(mcpSession?.projectGitHub === undefined
+        ? {}
+        : Object.fromEntries(
+            Object.entries(
+              projectGitHubEnvironment(
+                input.environment ?? {},
+                mcpSession.projectGitHub,
+                input.platform ?? "linux",
+              ),
+            )
+              .filter((entry): entry is [string, string] => entry[1] !== undefined)
+              .map(([key, value]) => [`shell_environment_policy.set.${key}`, value]),
+          )),
       // One app-server serves many threads, so the id goes in per-thread shell config, not its env.
       ...(input.threadId === null
         ? {}
@@ -1617,6 +1633,7 @@ function isSensitiveCodexProtocolKey(key: string): boolean {
   const normalized = key.replace(/[^a-z0-9]/gi, "").toLowerCase();
   return (
     normalized.endsWith("authorization") ||
+    normalized.endsWith("gitconfigparameters") ||
     normalized.endsWith("apikey") ||
     normalized.endsWith("token") ||
     normalized.endsWith("password") ||
@@ -1771,6 +1788,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   adapterOptions: CodexAdapterV2Options,
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const hostEnvironment = yield* HostProcess.Environment;
+  const hostPlatform = yield* HostProcess.Platform;
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
@@ -7217,6 +7236,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     client.request(
                       "thread/start",
                       codexThreadRuntimeParams({
+                        environment: { ...hostEnvironment, ...adapterOptions.environment },
+                        platform: hostPlatform,
                         threadId: threadInput.threadId,
                         mcpSession,
                         garrsMcpServers,
@@ -7255,6 +7276,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const resume = resumeNativeThread(nativeThreadId, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
+                  environment: { ...hostEnvironment, ...adapterOptions.environment },
+                  platform: hostPlatform,
                   threadId: appThreadId,
                   garrsMcpServers,
                   mcpSession: yield* readMcpSession(appThreadId),
@@ -8030,6 +8053,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 yield* resumeNativeThread(threadId, {
                   excludeTurns: true,
                   ...codexThreadRuntimeParams({
+                    environment: { ...hostEnvironment, ...adapterOptions.environment },
+                    platform: hostPlatform,
                     threadId: threadInput.providerThread.appThreadId,
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     modelSelection: input.modelSelection,
@@ -8079,6 +8104,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 threadId,
                 ...(boundary.lastTurnId === undefined ? {} : { lastTurnId: boundary.lastTurnId }),
                 ...codexThreadRuntimeParams({
+                  environment: { ...hostEnvironment, ...adapterOptions.environment },
+                  platform: hostPlatform,
                   threadId: threadInput.targetThreadId,
                   mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
                   ...(threadInput.modelSelection === undefined

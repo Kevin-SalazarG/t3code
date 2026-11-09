@@ -34,6 +34,10 @@ import {
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import * as ProjectGitHub from "../project/ProjectGitHubCredentials.ts";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import { ProjectId } from "@t3tools/contracts";
 import * as ServerConfig from "../config.ts";
 import {
   makeGitVcsDriverCore,
@@ -42,7 +46,7 @@ import {
   windowsLongPathConfigEnv,
 } from "./GitVcsDriverCore.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
-import { gitConfigEnv } from "./VcsProcess.ts";
+import { gitConfigEnv } from "@t3tools/shared/gitConfigEnv";
 
 const encodeGitCommandError = Schema.encodeEffect(Schema.fromJsonString(GitCommandError));
 const decodeVcsRef = Schema.decodeUnknownSync(VcsRef);
@@ -213,6 +217,67 @@ describe("Git output collection", () => {
     ),
   );
 });
+
+it.effect(
+  "uses project credentials for network commands without resolving local file names as commands",
+  () =>
+    Effect.gen(function* () {
+      const seen: Array<string | undefined> = [];
+      const resolved: string[] = [];
+      const scope = ProjectGitHub.ProjectGitHubCredentials.of({
+        forDirectory: (cwd) =>
+          Effect.sync(() => {
+            resolved.push(cwd);
+            return Option.some({
+              projectId: ProjectId.make(cwd),
+              account: cwd,
+              repository: "acme/app",
+              token: Redacted.make(`private-${cwd}`),
+              fingerprint: cwd,
+            });
+          }),
+        forProject: () => Effect.succeedNone,
+        forThread: () => Effect.succeedNone,
+        run: () => Effect.die("unused"),
+      });
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.sync(() => {
+          assert.isTrue(ChildProcess.isStandardCommand(command));
+          if (ChildProcess.isStandardCommand(command) && command.args[0] !== "config") {
+            const token = command.options.env?.GH_TOKEN;
+            seen.push(Redacted.isRedacted(token) ? Redacted.value(token) : token);
+          }
+          return makeSuccessfulHandle("");
+        }),
+      );
+      const driver = yield* makeGitVcsDriverCore().pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(ProjectGitHub.ProjectGitHubCredentials, scope),
+      );
+      yield* driver.execute({
+        operation: "test.project",
+        cwd: "/alice",
+        args: ["-c", "fetch.recurseSubmodules=false", "fetch", "origin"],
+      });
+      yield* driver.execute({ operation: "test.project", cwd: "/bob", args: ["push", "origin"] });
+      yield* driver.execute({
+        operation: "test.project",
+        cwd: "/bob",
+        args: ["diff", "--", "fetch"],
+      });
+      assert.deepEqual(resolved, ["/alice", "/bob"]);
+      assert.equal(seen[0], "private-/alice");
+      assert.equal(seen[1], "private-/bob");
+      assert.equal(seen[2], "global");
+    }).pipe(
+      Effect.provideService(HostProcess.Environment, { GH_TOKEN: "global" }),
+      Effect.provide(
+        layerServerConfig.pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);
 
 const makeTmpDir = (
   prefix = "git-vcs-driver-test-",
@@ -4817,6 +4882,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
               command.args[0] === "submodule" &&
               command.args[1] === "update"
             ) {
+              assert.equal(command.options.env?.GH_TOKEN, "private-alice");
               yield* Deferred.succeed(updateStarted, undefined);
               yield* Deferred.await(releaseUpdate);
             }
@@ -4825,6 +4891,26 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         );
         const driver = yield* makeGitVcsDriverCore().pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(
+            ProjectGitHub.ProjectGitHubCredentials,
+            ProjectGitHub.ProjectGitHubCredentials.of({
+              forDirectory: (dir) =>
+                Effect.succeed(
+                  dir === cwd
+                    ? Option.some({
+                        projectId: ProjectId.make("source"),
+                        account: "alice",
+                        repository: "acme/app",
+                        token: Redacted.make("private-alice"),
+                        fingerprint: "alice",
+                      })
+                    : Option.none(),
+                ),
+              forProject: () => Effect.succeedNone,
+              forThread: () => Effect.succeedNone,
+              run: () => Effect.die("unused"),
+            }),
+          ),
           Effect.provide(layerServerConfig),
         );
         const finished = yield* Ref.make<ReadonlyArray<{ ok: boolean; detail: string | null }>>([]);

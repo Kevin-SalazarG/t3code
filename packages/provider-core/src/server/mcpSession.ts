@@ -1,4 +1,8 @@
 import type { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  projectGitHubEnvironment,
+  type ProjectGitHubEnvironment,
+} from "@t3tools/shared/projectGitHubEnvironment";
 
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
@@ -11,6 +15,20 @@ export interface McpProviderSessionConfig {
   readonly browserToolsAvailable: boolean;
   readonly capabilities?: ReadonlySet<string>;
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
+  readonly projectGitHub?: (ProjectGitHubEnvironment & { readonly fingerprint: string }) | null;
+}
+
+export function withProjectGitHubEnvironment(
+  base: NodeJS.ProcessEnv,
+  config: Pick<McpProviderSessionConfig, "projectGitHub"> | undefined,
+  platform: NodeJS.Platform,
+): NodeJS.ProcessEnv {
+  return config?.projectGitHub === undefined
+    ? base
+    : {
+        ...base,
+        ...projectGitHubEnvironment(base, config.projectGitHub, platform),
+      };
 }
 
 export function withAgentDeviceEnvironment(

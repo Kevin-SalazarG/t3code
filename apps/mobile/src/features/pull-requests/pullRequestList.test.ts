@@ -247,6 +247,16 @@ describe("mobile PR scan and filters", () => {
   it("resolves authored and author:me per host rather than mixing account identities", () => {
     const rows = [entry(1), entry(2, { host: "enterprise.test" })];
     const viewers = { "github.com": "Octocat", "enterprise.test": "someone-else" };
+    const perProject = { ...viewers, "github.com second-project": "other-account" };
+    expect(
+      filterPullRequestList(
+        [rows[0]!, entry(3, { projectId: "second-project" as ProjectId })],
+        { ...DEFAULT_PR_LIST_CONTROLS, involvement: "authored" },
+        perProject,
+        "",
+        new Set(),
+      ).map((row) => row.number),
+    ).toEqual([1]);
     expect(
       filterPullRequestList(
         rows,

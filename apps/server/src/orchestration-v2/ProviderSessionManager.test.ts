@@ -1,7 +1,10 @@
+import { ProjectIntegrationsError } from "@t3tools/contracts";
 import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as ProjectGitHub from "../project/ProjectGitHubCredentials.ts";
+import * as Redacted from "effect/Redacted";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import {
   EnvironmentId,
@@ -604,6 +607,7 @@ function layerTest(input: {
   readonly scopeCloseReached?: Deferred.Deferred<void>;
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
+  readonly projectGitHubLayer?: Layer.Layer<ProjectGitHub.ProjectGitHubCredentials>;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -688,6 +692,7 @@ function layerTest(input: {
           layerTestStores,
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           ...(input.projectServiceLayer === undefined ? [] : [input.projectServiceLayer]),
+          ...(input.projectGitHubLayer === undefined ? [] : [input.projectGitHubLayer]),
         ),
       ),
     ),
@@ -2030,6 +2035,23 @@ it.effect(
       const mcpConfigs = yield* Ref.make<
         ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
       >([]);
+      let account: string | null = "alice";
+      const projectGitHubLayer = Layer.mock(ProjectGitHub.ProjectGitHubCredentials)({
+        forThread: () =>
+          account === "unavailable"
+            ? Effect.fail(new ProjectIntegrationsError({ code: "credentials" }))
+            : Effect.sync(() =>
+                account === null
+                  ? Option.none()
+                  : Option.some({
+                      projectId: ProjectId.make("project"),
+                      account,
+                      repository: "acme/app",
+                      token: Redacted.make(`private-${account}`),
+                      fingerprint: account,
+                    }),
+              ),
+      });
       const effect = Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -2058,6 +2080,22 @@ it.effect(
         assert.equal(captured?.threadId, threadId);
         assert.equal(captured?.providerInstanceId, modelSelection.instanceId);
         assert.equal(captured?.endpoint, "http://127.0.0.1:43123/mcp");
+        assert.equal(captured?.projectGitHub?.token, "private-alice");
+        account = "bob";
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        assert.equal((yield* mcpSessions.read(threadId))?.projectGitHub?.token, "private-bob");
+        assert.equal(captured?.projectGitHub?.token, "private-alice");
+        account = "unavailable";
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        assert.equal(
+          (yield* mcpSessions.read(threadId))?.projectGitHub?.fingerprint,
+          "unavailable",
+        );
+        assert.isNotEmpty((yield* mcpSessions.read(threadId))?.projectGitHub?.token);
+        account = null;
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        assert.isNull((yield* mcpSessions.read(threadId))?.projectGitHub);
+        assert.equal((yield* Ref.get(state)).openCount, 1);
         const token = captured?.authorizationHeader.replace(/^Bearer\s+/, "");
         assert.isDefined(token);
         const resolved = yield* registry.resolve(token!);
@@ -2078,6 +2116,7 @@ it.effect(
             state,
             idleTimeoutMs: 1_000,
             mcpConfigs,
+            projectGitHubLayer,
           }),
         ),
       );

@@ -1,3 +1,8 @@
+import { gitConfigEnv } from "@t3tools/shared/gitConfigEnv";
+import { readGitHubGitConfig } from "../project/GitHubGitConfig.ts";
+import { projectGitHubEnvironment } from "@t3tools/shared/projectGitHubEnvironment";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import * as Redacted from "effect/Redacted";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -100,32 +105,6 @@ const gitMetricOperations = new Set([
  * then update every spelling because Node may keep any one.
  * Leave invalid counts untouched so Git reports them.
  */
-export const gitConfigEnv = (
-  env: NodeJS.ProcessEnv,
-  key: string,
-  value: string,
-  platform: NodeJS.Platform,
-): NodeJS.ProcessEnv => {
-  const countKeys = Object.keys(env).filter((name) =>
-    platform === "win32" ? name.toUpperCase() === "GIT_CONFIG_COUNT" : name === "GIT_CONFIG_COUNT",
-  );
-  const countKey = countKeys.at(-1) ?? "GIT_CONFIG_COUNT";
-  const inherited = env[countKey];
-  if (
-    inherited !== undefined &&
-    inherited !== "" &&
-    // Match Git's strtoul count syntax, including whitespace, signs and non-negative -0.
-    /^[ \t\r\n\v\f]*(?:\+?\d+|-0+)/.exec(inherited)?.[0] !== inherited
-  ) {
-    return {};
-  }
-  const count = inherited === undefined || inherited === "" ? 0 : Number.parseInt(inherited, 10);
-  return {
-    ...Object.fromEntries([...countKeys, countKey].map((name) => [name, String(count + 1)])),
-    [`GIT_CONFIG_KEY_${count}`]: key,
-    [`GIT_CONFIG_VALUE_${count}`]: value,
-  };
-};
 
 /**
  * A project can contain a fake bare repository whose config runs commands such as `core.fsmonitor`.
@@ -201,6 +180,27 @@ export const make = Effect.gen(function* () {
     baseError: VcsProcessErrorContext,
   ) {
     let failedExit = false;
+    const project = yield* SourceControlHost.ProjectCredential;
+    const gitConfig =
+      project !== null && ["git", "gh"].includes(input.command)
+        ? yield* readGitHubGitConfig(processRunner, input.cwd, {
+            ...process.env,
+            ...input.env,
+            ...explicitBareRepositoryEnv({ ...process.env, ...input.env }, hostPlatform),
+          }).pipe(Effect.mapError((cause) => new VcsProcessSpawnError({ ...baseError, cause })))
+        : { headerKeys: [], sshPrefixes: [] };
+    const projectEnv =
+      project !== null && ["git", "gh"].includes(input.command)
+        ? projectGitHubEnvironment(
+            { ...process.env, ...input.env },
+            {
+              token: Redacted.value(project.token),
+              repository: project.repository ?? null,
+              ...gitConfig,
+            },
+            hostPlatform,
+          )
+        : {};
     const execution = processRunner
       .run({
         command: input.command,
@@ -211,7 +211,11 @@ export const make = Effect.gen(function* () {
         ...(input.onStdoutChunk !== undefined ? { onStdoutChunk: input.onStdoutChunk } : {}),
         env: {
           ...input.env,
-          ...explicitBareRepositoryEnv({ ...process.env, ...input.env }, hostPlatform),
+          ...projectEnv,
+          ...explicitBareRepositoryEnv(
+            { ...process.env, ...input.env, ...projectEnv },
+            hostPlatform,
+          ),
         },
         timeout: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,

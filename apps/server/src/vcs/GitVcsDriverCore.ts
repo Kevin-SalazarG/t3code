@@ -1,3 +1,10 @@
+import * as ProcessRunner from "../processRunner.ts";
+import { readGitHubGitConfig } from "../project/GitHubGitConfig.ts";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import { gitConfigEnv } from "@t3tools/shared/gitConfigEnv";
+import { projectGitHubEnvironment } from "@t3tools/shared/projectGitHubEnvironment";
+import * as ProjectGitHub from "../project/ProjectGitHubCredentials.ts";
+import * as Redacted from "effect/Redacted";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Data from "effect/Data";
@@ -42,7 +49,7 @@ import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
-import { explicitBareRepositoryEnv, gitConfigEnv } from "./VcsProcess.ts";
+import { explicitBareRepositoryEnv } from "./VcsProcess.ts";
 import { removeLinkedWorktree } from "./worktreeRemoval.ts";
 import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
 import {
@@ -940,14 +947,29 @@ export const windowsLongPathConfigEnv = (
 ): NodeJS.ProcessEnv =>
   platform === "win32" ? gitConfigEnv(env, "core.longpaths", "true", platform) : {};
 
+function contactsRemote(args: ReadonlyArray<string>): boolean {
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    if (["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env"].includes(arg)) {
+      index++;
+      continue;
+    }
+    if (arg.startsWith("-")) continue;
+    return ["push", "pull", "fetch", "clone", "ls-remote", "submodule"].includes(arg);
+  }
+  return false;
+}
+
 export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const authProcess = yield* ProcessRunner.make();
   const { worktreesDir } = yield* ServerConfig.ServerConfig;
   const isServerInternalPath = yield* makeIsServerInternalPath;
   const digest = yield* Digest.Digest;
   const hostPlatform = yield* HostProcess.Platform;
+  const projectGitHub = yield* Effect.serviceOption(ProjectGitHub.ProjectGitHubCredentials);
   const serviceScope = yield* Effect.scope;
   const statusFetches = new Map<string, Fiber.Fiber<void, GitCommandError>>();
   const statusFetchProcesses = yield* Semaphore.make(4);
@@ -982,7 +1004,51 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ...input.env,
           ...trace2Monitor.env,
         };
-        const env = { ...baseEnv, ...explicitBareRepositoryEnv(baseEnv, hostPlatform) };
+        const inherited = yield* SourceControlHost.ProjectCredential;
+        const binding =
+          inherited !== null && inherited.host === "github.com" && contactsRemote(input.args)
+            ? Option.some({ token: inherited.token, repository: inherited.repository ?? null })
+            : Option.isSome(projectGitHub) && contactsRemote(input.args)
+              ? yield* projectGitHub.value.forDirectory(input.cwd).pipe(
+                  Effect.mapError(
+                    (error) =>
+                      new GitCommandError({
+                        ...gitCommandContext(commandInput),
+                        detail: error.message,
+                      }),
+                  ),
+                  Effect.map(
+                    Option.map((value) => ({ token: value.token, repository: value.repository })),
+                  ),
+                )
+              : Option.none();
+        const gitConfig = Option.isSome(binding)
+          ? yield* readGitHubGitConfig(authProcess, input.cwd, {
+              ...baseEnv,
+              ...explicitBareRepositoryEnv(baseEnv, hostPlatform),
+            }).pipe(
+              Effect.mapError(
+                (error) =>
+                  new GitCommandError({
+                    ...gitCommandContext(commandInput),
+                    detail: error.message,
+                  }),
+              ),
+            )
+          : { headerKeys: [], sshPrefixes: [] };
+        const projectEnv = Option.isSome(binding)
+          ? projectGitHubEnvironment(
+              baseEnv,
+              {
+                token: Redacted.value(binding.value.token),
+                repository: binding.value.repository,
+                ...gitConfig,
+              },
+              hostPlatform,
+            )
+          : {};
+        const scopedEnv = { ...baseEnv, ...projectEnv };
+        const env = { ...scopedEnv, ...explicitBareRepositoryEnv(scopedEnv, hostPlatform) };
         const spawnEnv = { ...env, ...windowsLongPathConfigEnv(hostPlatform, env) };
         const resolved = yield* resolveSpawnCommand("git", [], { env: spawnEnv });
         // cmd wrappers truncate multiline commits; leave git.cmd handling to Node lookup.
@@ -4346,6 +4412,24 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         yield* progress.onSubmodulesStarted();
       }
       const onSubmoduleLine = progress?.onSubmoduleLine;
+      const submodulesCredential = yield* SourceControlHost.ProjectCredential;
+      const sourceBinding =
+        submodulesCredential === null && Option.isSome(projectGitHub)
+          ? yield* projectGitHub.value.forDirectory(input.cwd).pipe(
+              Effect.mapError(
+                (error) =>
+                  new GitCommandError({
+                    operation: "GitVcsDriver.createWorktree.initSubmodules",
+                    command: "git submodule init",
+                    cwd: input.cwd,
+                    detail: error.message,
+                  }),
+              ),
+            )
+          : Option.none();
+      const credential = Option.isSome(sourceBinding)
+        ? { host: "github.com", ...sourceBinding.value }
+        : submodulesCredential;
       // Registering submodule URLs writes the shared config; the clones that follow do not.
       yield* runGit(
         "GitVcsDriver.createWorktree.initSubmodules",
@@ -4372,6 +4456,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             },
           ),
         ),
+        Effect.provideService(SourceControlHost.ProjectCredential, credential),
         Effect.matchEffect({
           onFailure: (cause) =>
             Effect.logWarning("worktree submodule checkout failed; submodules may be incomplete", {

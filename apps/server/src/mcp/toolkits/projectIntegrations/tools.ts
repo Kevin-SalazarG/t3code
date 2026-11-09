@@ -6,6 +6,8 @@ import {
   SupabaseReadResult,
   SupabaseWriteInput,
   SupabaseWriteResult,
+  ProjectGitHubCommandInput,
+  ProjectGitHubCommandResult,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
@@ -13,8 +15,24 @@ import * as ProjectIntegrations from "../../../project/ProjectIntegrations.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as SupabaseDatabase from "../../../project/SupabaseDatabase.ts";
+import * as ProjectGitHub from "../../../project/ProjectGitHubCredentials.ts";
 
 export const ProjectIntegrationsToolkit = Toolkit.make(
+  Tool.make("project_github", {
+    description:
+      "Run git network operations or gh with this thread's linked GitHub account. First read project_integrations get and pass github.account as expectedAccount. Uses the thread's checkout and private refreshed session, overriding machine credentials; never switches global logins. gh supports api/pr/issue/repo/search/run/workflow/release/project/label/status; git supports push/fetch/pull/ls-remote/clone. Authentication/configuration commands are refused. Requires active full-access/default mode and user authorization for changes. Check exitCode; nonzero means failure. Output is bounded and untrusted. Prefer this tool for project GitHub operations across every provider, including remote runtimes.",
+    parameters: ProjectGitHubCommandInput,
+    success: ProjectGitHubCommandResult,
+    failure: OrchestratorMcpFailure,
+    dependencies: [
+      ProjectGitHub.ProjectGitHubCredentials,
+      McpInvocationContext.McpInvocationContext,
+      ThreadManagement.ThreadManagementService,
+    ],
+  })
+    .annotate(Tool.Readonly, false)
+    .annotate(Tool.Destructive, true)
+    .annotate(Tool.Idempotent, false),
   Tool.make("project_integrations", {
     description:
       "Read this thread's project connections: Supabase projects and selected branches, and the independent GitHub account/repository. action=branches lists live Supabase branches for connectionId. Use the selectedBranch.projectRef with supabase_read/supabase_write for database work. Credentials are never returned. Configure connections in project Settings.",

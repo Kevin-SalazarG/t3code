@@ -343,6 +343,11 @@ describe("CodexAdapterV2 native protocol logging", () => {
           params: {
             id: "evt-1",
             http_headers: { Authorization: "Bearer secret-codex-token" },
+            config: {
+              "shell_environment_policy.set.GH_TOKEN": "project-github-private",
+              "shell_environment_policy.set.GITHUB_TOKEN": "project-github-private",
+              "shell_environment_policy.set.GIT_CONFIG_PARAMETERS": "private-global-config",
+            },
             usage: { inputTokens: 12, outputTokens: 8, totalTokens: 20 },
           },
         },
@@ -369,6 +374,11 @@ describe("CodexAdapterV2 native protocol logging", () => {
             params: {
               id: "evt-1",
               http_headers: { Authorization: "[REDACTED]" },
+              config: {
+                "shell_environment_policy.set.GH_TOKEN": "[REDACTED]",
+                "shell_environment_policy.set.GITHUB_TOKEN": "[REDACTED]",
+                "shell_environment_policy.set.GIT_CONFIG_PARAMETERS": "[REDACTED]",
+              },
               usage: { inputTokens: 12, outputTokens: 8, totalTokens: 20 },
             },
           },
@@ -1684,6 +1694,26 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     }
     assert.notProperty(ordinary.config, "features.apps");
     assert.notProperty(ordinary.config, "features.plugins");
+    const environment = { GH_TOKEN: "global", GIT_CONFIG_COUNT: "0" };
+    const project = (token: string) =>
+      CodexAdapterV2.codexThreadRuntimeParams({
+        threadId: session.threadId,
+        mcpSession: {
+          ...session,
+          projectGitHub: { token, repository: "acme/app", fingerprint: token },
+        },
+        environment,
+      });
+    assert.equal(project("alice").config["shell_environment_policy.set.GH_TOKEN"], "alice");
+    assert.equal(project("bob").config["shell_environment_policy.set.GH_TOKEN"], "bob");
+    const unlinked = CodexAdapterV2.codexThreadRuntimeParams({
+      threadId: session.threadId,
+      mcpSession: { ...session, projectGitHub: null },
+      environment,
+    });
+    assert.equal(unlinked.config["shell_environment_policy.set.GH_TOKEN"], "global");
+    assert.equal(unlinked.config["shell_environment_policy.set.GIT_CONFIG_COUNT"], "0");
+    assert.equal(environment.GH_TOKEN, "global");
   });
 
   it.effect("adds the session MCP server without replacing launch-argument servers", () =>

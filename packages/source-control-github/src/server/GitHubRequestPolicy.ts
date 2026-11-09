@@ -17,6 +17,7 @@ import * as Result from "effect/Result";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 
 const DEFAULT_TIMEOUT = Duration.seconds(30);
 /** GitHub's secondary limits penalize concurrent bursts. */
@@ -44,9 +45,15 @@ export class GitHubApiRequestError extends Schema.TaggedError<GitHubApiRequestEr
 
 export class GitHubApiAuthenticationError extends Schema.TaggedError<GitHubApiAuthenticationError>()(
   "GitHubApiAuthenticationError",
-  { host: Schema.String, operation: Schema.String },
+  {
+    host: Schema.String,
+    operation: Schema.String,
+    projectAccount: Schema.optionalKey(Schema.String),
+  },
 ) {
   override get message(): string {
+    if (this.projectAccount !== undefined)
+      return `GitHub refused the project credential for ${this.projectAccount}. Reconnect GitHub in this project's settings.`;
     return `GitHub refused the credential for ${this.host}. Run \`gh auth login --hostname ${this.host}\` and retry.`;
   }
 }
@@ -288,9 +295,17 @@ export const make = Effect.gen(function* () {
 
   const choose = Effect.fn("GitHubRest.credential")(function* (host: string, personal: boolean) {
     const pinned = yield* PinnedGitHubCredential;
+    const project = yield* SourceControlHost.ProjectCredential;
     if (pinned !== null) {
-      if (pinned.host !== host) {
-        return yield* new GitHubApiAuthenticationError({ host, operation: "credential" });
+      if (
+        pinned.host !== host ||
+        (project?.host === host && pinned.credentialFingerprint !== project.fingerprint)
+      ) {
+        return yield* new GitHubApiAuthenticationError({
+          host,
+          operation: "credential",
+          ...(project?.host === host ? { projectAccount: project.account } : {}),
+        });
       }
       return {
         token: pinned.token,
@@ -299,6 +314,13 @@ export const make = Effect.gen(function* () {
         fromApp: false,
       } satisfies ChosenCredential;
     }
+    if (project !== null && project.host === host)
+      return {
+        token: project.token,
+        fingerprint: project.fingerprint,
+        source: "settings" as const,
+        fromApp: false,
+      } satisfies ChosenCredential;
     const saved = yield* credentials.saved(host);
     if (Option.isSome(saved)) {
       return {
@@ -373,11 +395,18 @@ export const make = Effect.gen(function* () {
             ...(retryAt === undefined ? {} : { retryAt }),
           });
         }
-        case "Unauthorized":
+        case "Unauthorized": {
+          const project = yield* SourceControlHost.ProjectCredential;
+          if (project !== null && project.host === host)
+            return yield* new GitHubApiAuthenticationError({
+              ...context,
+              projectAccount: project.account,
+            });
           // The source may hold a newer token than the one that was refused.
           yield* appSignIn.invalidate(host, Redacted.value(held.token));
           yield* credentials.invalidate(host);
           return yield* new GitHubApiAuthenticationError(context);
+        }
         case "NotFound":
           return yield* new GitHubApiNotFoundError({
             ...context,
