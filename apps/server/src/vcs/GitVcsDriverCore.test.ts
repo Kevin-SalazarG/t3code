@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
+import * as ProcessRunner from "../processRunner.ts";
+import { projectGitHubEnvironment } from "@t3tools/shared/projectGitHubEnvironment";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -277,6 +279,39 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.live(
+  "blocks Git network access when the linked credential is unavailable, even with inherited authentication",
+  () =>
+    Effect.gen(function* () {
+      const process = yield* ProcessRunner.make();
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const base = {
+        ...(yield* HostProcess.Environment),
+        GIT_CONFIG_COUNT: "0",
+        LANGUAGE: "C",
+        GIT_CONFIG_PARAMETERS:
+          "'http.https://github.com/.extraheader'='AUTHORIZATION: machine-private'",
+      };
+      const env = {
+        ...base,
+        ...projectGitHubEnvironment(
+          base,
+          { token: "unavailable", repository: null, blocked: true },
+          yield* HostProcess.Platform,
+        ),
+      };
+      const result = yield* process.run({
+        command: "git",
+        args: ["ls-remote", "https://127.0.0.1:1/acme/app.git"],
+        cwd,
+        env,
+      });
+      assert.notEqual(result.code, 0);
+      assert.include(result.stderr, "transport 'https' not allowed");
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 const makeTmpDir = (

@@ -2091,6 +2091,7 @@ it.effect(
           (yield* mcpSessions.read(threadId))?.projectGitHub?.fingerprint,
           "unavailable",
         );
+        assert.isTrue((yield* mcpSessions.read(threadId))?.projectGitHub?.blocked);
         assert.isNotEmpty((yield* mcpSessions.read(threadId))?.projectGitHub?.token);
         account = null;
         yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });

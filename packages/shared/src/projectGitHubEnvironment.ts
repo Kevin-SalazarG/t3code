@@ -5,6 +5,7 @@ export interface ProjectGitHubEnvironment {
   readonly repository: string | null;
   readonly headerKeys?: ReadonlyArray<string>;
   readonly sshPrefixes?: ReadonlyArray<string>;
+  readonly blocked?: boolean;
 }
 
 // The helper reads the process token; credentials never enter argv or repository configuration.
@@ -56,6 +57,9 @@ export function projectGitHubEnvironment(
   for (const key of binding.headerKeys ?? []) entries.push([key, ""]);
   for (const prefix of binding.sshPrefixes ?? [])
     entries.push(["url.https://github.com/.insteadOf", prefix]);
+  if (binding.blocked)
+    for (const protocol of ["http", "https", "ssh", "git"])
+      entries.push([`protocol.${protocol}.allow`, "never"]);
   if (base.GIT_CONFIG_PARAMETERS) {
     const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
     extra.GIT_CONFIG_PARAMETERS = `${base.GIT_CONFIG_PARAMETERS} ${entries.map(([key, value]) => `${quote(key)}=${quote(value)}`).join(" ")}`;
@@ -95,5 +99,6 @@ export function projectGitHubEnvironmentKey(
         repository: binding.repository,
         headerKeys: binding.headerKeys ?? [],
         sshPrefixes: binding.sshPrefixes ?? [],
+        blocked: binding.blocked ?? false,
       });
 }

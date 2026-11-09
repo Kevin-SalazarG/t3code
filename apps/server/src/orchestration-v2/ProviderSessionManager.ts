@@ -2189,6 +2189,7 @@ export const layerWithOptions = (
                       token: "t3-project-github-authentication-required",
                       repository: null,
                       fingerprint: "unavailable",
+                      blocked: true,
                     })),
                   )
                 : null;
