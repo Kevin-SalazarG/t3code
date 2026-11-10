@@ -542,6 +542,14 @@
     "./speech": {
       "types": "./src/speech.ts",
       "import": "./src/speech.ts"
+    },
+    "./gitConfigEnv": {
+      "types": "./src/gitConfigEnv.ts",
+      "import": "./src/gitConfigEnv.ts"
+    },
+    "./projectGitHubEnvironment": {
+      "types": "./src/projectGitHubEnvironment.ts",
+      "import": "./src/projectGitHubEnvironment.ts"
     }
   },
   "scripts": {

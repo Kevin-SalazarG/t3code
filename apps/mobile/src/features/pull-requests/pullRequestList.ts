@@ -416,7 +416,10 @@ export function filterPullRequestList<
     if (controls.projectEnvironmentId && entry.environmentId !== controls.projectEnvironmentId)
       return false;
     const viewerKey = entry.environmentId ? `${entry.environmentId} ${entry.host}` : entry.host;
-    const viewer = viewers[viewerKey];
+    const projectViewerKey = entry.environmentId
+      ? `${entry.environmentId} ${entry.host} ${entry.projectId}`
+      : `${entry.host} ${entry.projectId}`;
+    const viewer = viewers[projectViewerKey] ?? viewers[viewerKey];
     if (controls.involvement === "reviewing" && !entry.viewerReviewRequested) return false;
     if (
       controls.involvement === "authored" &&

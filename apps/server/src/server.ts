@@ -1,4 +1,6 @@
 import * as ProjectIntegrationAuth from "./project/ProjectIntegrationAuth.ts";
+import * as ProjectIntegrationCredentials from "./project/ProjectIntegrationCredentials.ts";
+import * as ProjectGitHub from "./project/ProjectGitHubCredentials.ts";
 import * as SupabaseDatabase from "./project/SupabaseDatabase.ts";
 import * as ProjectIntegrationStore from "./project/ProjectIntegrationStore.ts";
 import * as ProjectIntegrations from "./project/ProjectIntegrations.ts";
@@ -388,12 +390,20 @@ const layerPlatformServices = DocumentText.layer.pipe(
 );
 
 const layerPersistence = Layer.empty.pipe(Layer.provideMerge(SqlitePersistence.layerConfig));
+const layerProjectGitHub = ProjectGitHub.layer.pipe(
+  Layer.provideMerge(ProjectIntegrationCredentials.layer),
+  Layer.provideMerge(ProjectIntegrationStore.layer),
+  Layer.provideMerge(ProjectStore.layer),
+  Layer.provideMerge(SecretResolver.layer),
+  Layer.provideMerge(layerServerSettings),
+);
+const layerProjectGit = GitVcsDriver.layer.pipe(Layer.provideMerge(layerProjectGitHub));
 
 const layerVcsDriverRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer));
 
 const layerSourceControlProviderRegistry = SourceControlProviderRegistry.layer.pipe(
-  Layer.provideMerge(SourceControlBuiltInDrivers.layer),
-  Layer.provideMerge(GitVcsDriver.layer),
+  Layer.provideMerge(SourceControlBuiltInDrivers.layer.pipe(Layer.provide(layerProjectGitHub))),
+  Layer.provideMerge(layerProjectGit),
   Layer.provideMerge(layerVcsDriverRegistry),
 );
 
@@ -420,6 +430,7 @@ const layerRepositoryIdentityResolver = Layer.effect(
 ).pipe(Layer.provide(layerSourceControlProviderRegistry), Layer.provide(ProcessRunner.layer));
 
 const layerPullRequestService = PullRequestService.layer.pipe(
+  Layer.provide(layerProjectGitHub),
   Layer.provide(PullRequestProviderRegistry.layer),
   Layer.provide(PullRequestFilesViewed.layer),
   Layer.provide(PullRequestReadCache.layer),
@@ -431,14 +442,14 @@ const layerGitManager = GitManager.layer.pipe(
   Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
   Layer.provideMerge(RuntimeLayer.layerProjectSetupScriptRunner),
   Layer.provideMerge(WorktreeSetupTracker.layer),
-  Layer.provideMerge(GitVcsDriver.layer),
+  Layer.provideMerge(layerProjectGit),
   Layer.provideMerge(layerSourceControlProviderRegistry),
   Layer.provideMerge(TextGeneration.layer.pipe(Layer.provide(layerSourceControlProviderRegistry))),
 );
 
 const layerGit = Layer.empty.pipe(
   Layer.provideMerge(layerGitManager),
-  Layer.provideMerge(GitVcsDriver.layer),
+  Layer.provideMerge(layerProjectGit),
 );
 
 const layerGitWorkflow = GitWorkflowService.layer.pipe(
@@ -447,7 +458,7 @@ const layerGitWorkflow = GitWorkflowService.layer.pipe(
 );
 
 const layerSourceControlRepositoryService = SourceControlRepositoryService.layer.pipe(
-  Layer.provideMerge(GitVcsDriver.layer),
+  Layer.provideMerge(layerProjectGit),
   Layer.provideMerge(layerSourceControlProviderRegistry),
 );
 
@@ -457,12 +468,12 @@ const layerProjectCloneTracker = ProjectCloneTracker.layer.pipe(
 
 const layerKnownWorkspaces = KnownWorkspaces.layer.pipe(
   Layer.provide(ProjectStore.layer),
-  Layer.provide(GitVcsDriver.layer),
+  Layer.provide(layerProjectGit),
 );
 
 const layerReview = ReviewService.layer.pipe(
   Layer.provideMerge(layerKnownWorkspaces),
-  Layer.provideMerge(GitVcsDriver.layer),
+  Layer.provideMerge(layerProjectGit),
   Layer.provideMerge(layerVcsDriverRegistry),
 );
 
@@ -692,6 +703,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
+  Layer.provideMerge(layerProjectGitHub),
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
   Layer.provideMerge(Layer.merge(ProjectStore.layer, ThreadSearch.layer)),
   Layer.provideMerge(SecretResolver.layer),
@@ -766,7 +778,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerBackground),
   Layer.provideMerge(layerResourceDiagnostics),
   Layer.provideMerge(TraceDiagnostics.layer),
-  Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
+  Layer.provideMerge(TriageService.layer.pipe(Layer.provide(layerProjectGit))),
   // Layers memoize by reference, so this is the same policy the settings layer reads.
   Layer.provideMerge(AnalyticsService.layer.pipe(Layer.provide(ManagedPolicy.layer))),
   Layer.provideMerge(ExternalLauncher.layer),
@@ -824,7 +836,12 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.provideMerge(SupabaseDatabase.layer),
     // One instance shared by Settings and clients (WebSocket) and team members (/mcp).
     Layer.provide(ProjectIntegrations.layer.pipe(Layer.provide(SecretResolver.layer))),
-    Layer.provideMerge(ProjectIntegrationAuth.layer.pipe(Layer.provide(SecretResolver.layer))),
+    Layer.provideMerge(
+      ProjectIntegrationAuth.layer.pipe(
+        Layer.provide(ProjectIntegrationCredentials.layer),
+        Layer.provide(SecretResolver.layer),
+      ),
+    ),
     Layer.provideMerge(ProjectIntegrationStore.layer),
     Layer.provide(GarrsService.layer.pipe(Layer.provide(GarrsStore.layer))),
     Layer.provideMerge(GarrsStore.layer),

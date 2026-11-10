@@ -672,6 +672,23 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       }),
     );
     assert.notEqual(rotatedKey, initialKey);
+    const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
+      mcpSession,
+      readOnlySandbox: false,
+    });
+    const alice = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+      queryPolicy,
+      overrides,
+      "alice:acme/app",
+    );
+    assert.notEqual(
+      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(queryPolicy, overrides, "bob:acme/app"),
+      alice,
+    );
+    assert.notEqual(
+      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(queryPolicy, overrides, null),
+      alice,
+    );
     assert.notEqual(
       ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
         {

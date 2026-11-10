@@ -155,6 +155,14 @@ describe("pull request involvement filtering", () => {
     expect(
       filterPullRequestsByInvolvement(mixed, VIEWERS, "authored").map((item) => item.number),
     ).toEqual([1]);
+    const perProject = { ...VIEWERS, "env-1 github.com p2": "different-account" };
+    const sameHost = [
+      mixed[0]!,
+      entry({ number: 3, projectId: "p2" as ProjectId, author: mixed[0]!.author }),
+    ];
+    expect(
+      filterPullRequestsByInvolvement(sameHost, perProject, "authored").map((item) => item.number),
+    ).toEqual([1]);
   });
 });
 

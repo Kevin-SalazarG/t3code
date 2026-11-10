@@ -69,6 +69,14 @@ and branch. You can link several Supabase projects. Sign in to GitHub separately
 to choose its account and repository; its Git branch does not select your Supabase
 branch. Connections belong to the project on the selected environment.
 
+The linked GitHub account is used for pull requests and Git fetch, pull and push.
+Agents can use the same account through T3's project tools without changing your
+global GitHub CLI login. CLI commands through the project tools require a full-access
+thread outside plan mode. GitHub CLI must be installed for commands that use it.
+Codex and Claude also receive the account in their conversation's shell environment;
+other providers use the project tools. Disconnecting restores the environment's default
+credentials for subsequent operations. Existing commits keep their Git author identity.
+
 Ask an agent connected to T3's tools to inspect tables, query data, or create and
 apply a migration using the linked connection. For example: “Show the tables in
 the linked dev database” or “Create and apply a migration adding a title to widgets.”

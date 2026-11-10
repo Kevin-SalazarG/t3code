@@ -28,8 +28,11 @@ and choose **Rescan**.
 
 ### GitHub
 
-T3 Code talks to GitHub's API directly and only needs a token. Any of these works, in this
-order of precedence:
+A GitHub account linked in **Settings → Projects → Integrations** takes precedence for
+that project's GitHub API operations and Git network commands, including SSH remotes.
+If its credential expires, reconnect it there. Other projects keep their own accounts.
+
+For projects without a linked account, T3 Code uses these credentials in order:
 
 1. A token saved in **Settings → Source control → GitHub**. It is kept in the server's secret
    store, and works without the GitHub CLI.

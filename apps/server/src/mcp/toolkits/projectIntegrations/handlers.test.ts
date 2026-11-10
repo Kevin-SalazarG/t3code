@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as Integrations from "../../../project/ProjectIntegrations.ts";
 import * as Database from "../../../project/SupabaseDatabase.ts";
+import * as ProjectGitHub from "../../../project/ProjectGitHubCredentials.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -35,6 +36,7 @@ it.effect.each(["get", "branches", "outside-thread"] as const)(
     const dependencies = Layer.mergeAll(
       Testkit.liveThreadsLayer,
       Layer.mock(Database.SupabaseDatabase)({}),
+      Layer.mock(ProjectGitHub.ProjectGitHubCredentials)({}),
       Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
       Layer.mock(Integrations.ProjectIntegrations)({
         get: (projectId) =>
@@ -106,7 +108,11 @@ it.effect.each([
   ["supabase_write", "outside", "thread_credential_required"],
   ["supabase_write", "ended", "parent_not_active"],
   ["supabase_write", "read-only", "capability_denied"],
-] as const)("checks database caller access: %s", ([tool, scenario, refusal]) => {
+  ["project_github", "active", undefined],
+  ["project_github", "outside", "thread_credential_required"],
+  ["project_github", "ended", "parent_not_active"],
+  ["project_github", "read-only", "capability_denied"],
+] as const)("checks project operation caller access: %s", ([tool, scenario, refusal]) => {
   const threadId = ThreadId.make("supabase-caller");
   const calls: Array<ThreadId> = [];
   const scope: McpInvocationContext.McpInvocationScope = {
@@ -148,6 +154,20 @@ it.effect.each([
         ),
     }),
     Layer.mock(Integrations.ProjectIntegrations)({}),
+    Layer.mock(ProjectGitHub.ProjectGitHubCredentials)({
+      run: (id) =>
+        Effect.sync(() => {
+          calls.push(id);
+          return {
+            account: "developer",
+            repository: "acme/app",
+            stdout: "[]",
+            stderr: "",
+            exitCode: 0,
+            truncated: false,
+          };
+        }),
+    }),
     Layer.mock(Database.SupabaseDatabase)({
       read: (id) =>
         Effect.sync(() => {
@@ -168,12 +188,17 @@ it.effect.each([
       ),
     );
     const outcome = yield* toolkit
-      .handle(tool, {
-        action: tool === "supabase_read" ? "query" : "execute",
-        connectionId: "db",
-        projectRef: "development",
-        query: "select 1",
-      })
+      .handle(
+        tool,
+        tool === "project_github"
+          ? { expectedAccount: "developer", command: "gh", args: ["pr", "list"] }
+          : {
+              action: tool === "supabase_read" ? "query" : "execute",
+              connectionId: "db",
+              projectRef: "development",
+              query: "select 1",
+            },
+      )
       .pipe(Stream.unwrap, Stream.runCollect, Effect.result);
     if (refusal === undefined) {
       expect(outcome._tag).toBe("Success");

@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind, ProjectIntegrationsError } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -23,6 +23,8 @@ import type { ServerSettings } from "@t3tools/contracts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import { PullRequestOperationError } from "@t3tools/contracts";
 
+import * as ProjectGitHub from "../project/ProjectGitHubCredentials.ts";
+import * as Redacted from "effect/Redacted";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
@@ -320,6 +322,7 @@ const sshAliasHost = {
 } as SourceControlProvider["Service"];
 
 function makeService(input: {
+  readonly projectGitHub?: ProjectGitHub.ProjectGitHubCredentials["Service"];
   readonly settings?: ServerSettings;
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
   readonly providers: ReadonlyArray<PullRequestProviderApi>;
@@ -331,6 +334,9 @@ function makeService(input: {
   return Effect.flatMap(
     Layer.build(
       Layer.mergeAll(
+        input.projectGitHub === undefined
+          ? Layer.empty
+          : Layer.succeed(ProjectGitHub.ProjectGitHubCredentials, input.projectGitHub),
         Layer.mock(ServerSettingsService.ServerSettingsService)({
           getSettings: Effect.succeed(input.settings ?? DEFAULT_SERVER_SETTINGS),
         }),
@@ -1975,10 +1981,9 @@ it.effect("routes a hosted reference to another repository through a project on 
       );
     assert.isAbove(readsPerReference, 2);
     yield* service.withSharedProjectReads(Effect.all([read(8), read(9), read(10)]));
-    // One read of the project and one of the host's projects, for all three references.
-    assert.strictEqual(projectReads, readsPerReference + 2);
+    assert.strictEqual(projectReads, readsPerReference + 1);
     yield* read(11);
-    assert.strictEqual(projectReads, readsPerReference * 2 + 2);
+    assert.strictEqual(projectReads, readsPerReference * 2 + 1);
   }),
 );
 
@@ -4776,5 +4781,216 @@ it.effect.each(["expiry", "commit expiry", "cache hit", "commit cache hit", "ref
       assert.strictEqual(error._tag, "PullRequestOperationError");
       assert.strictEqual(error.reason, "not-found");
       assert.strictEqual(diffReads, 2);
+    }),
+);
+
+it.effect(
+  "keeps linked accounts separate in listings, stats and cached details after a profile change",
+  () =>
+    Effect.gen(function* () {
+      const ids = ["p1", "p2"] as ProjectId[];
+      const accounts = ["alice", "bob"];
+      const listingCalls: string[] = [];
+      const statsCalls: string[] = [];
+      const accountAt = (cwd: string) => accounts[cwd === "/a" ? 0 : 1]!;
+      const github = ProjectGitHub.ProjectGitHubCredentials.of({
+        forProject: (id) =>
+          Effect.gen(function* () {
+            const account = accounts[ids.indexOf(id)]!;
+            if (account === "unavailable")
+              return yield* new ProjectIntegrationsError({ code: "credentials" });
+            return Option.some({
+              projectId: id,
+              account,
+              repository: "acme/app",
+              token: Redacted.make(`private-${account}`),
+              fingerprint: `fingerprint-${account}`,
+            });
+          }),
+        forThread: () => Effect.succeedNone,
+        forDirectory: () => Effect.succeedNone,
+        run: () => Effect.die("not used"),
+      });
+      const service = yield* makeService({
+        projectGitHub: github,
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          projectIntegrations: Object.fromEntries(
+            ids.map((id, index) => [
+              id,
+              {
+                supabase: {},
+                github: {
+                  account: accounts[index]!,
+                  repository: "acme/app",
+                  accessToken: "fixture",
+                },
+              },
+            ]),
+          ),
+        },
+        projects: ids.map((id, index) =>
+          project({
+            id,
+            title: id,
+            workspaceRoot: index === 0 ? "/a" : "/b",
+            repository: "acme/app",
+          }),
+        ),
+        providers: [
+          fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+            getViewer: ({ cwd }) =>
+              accountAt(cwd) === "unavailable"
+                ? Effect.fail(
+                    new PullRequestProviderError({
+                      provider: SourceControlProviderKind.make("github"),
+                      operation: "getViewer",
+                      reason: "unauthenticated",
+                      detail: "Reconnect GitHub",
+                    }),
+                  )
+                : Effect.sync(() => accountAt(cwd)),
+            listChangeRequestsAcross: ({ cwd, viewer, repositories }) =>
+              Effect.gen(function* () {
+                if (viewer === "limited")
+                  return yield* new PullRequestProviderError({
+                    provider: SourceControlProviderKind.make("github"),
+                    operation: "listChangeRequests",
+                    reason: "rate-limited",
+                    detail: "API rate limit exceeded",
+                    retryAt: 100_000_000_000_000,
+                  });
+                assert.equal(viewer, accountAt(cwd));
+                assert.deepEqual(repositories, ["acme/app"]);
+                listingCalls.push(viewer);
+                return {
+                  items: [
+                    {
+                      ...batchedChangeRequest(1, "acme/app", "2026-07-02T00:00:00Z"),
+                      author: { login: viewer, name: null, avatarUrl: null },
+                    },
+                  ],
+                  truncated: false,
+                };
+              }),
+            listChangeRequestStats: ({ cwd, changeRequests }) =>
+              Effect.sync(() => {
+                statsCalls.push(accountAt(cwd));
+                return changeRequests.map((ref) => ({
+                  ...ref,
+                  additions: accountAt(cwd) === "alice" ? 1 : 2,
+                  deletions: 0,
+                }));
+              }),
+            getChangeRequestSummary: ({ cwd }) =>
+              Effect.sync(() => ({
+                ...changeRequest(1, "2026-07-02T00:00:00Z"),
+                title: accountAt(cwd),
+              })),
+          }),
+        ],
+      });
+      const first = yield* service.list({ state: "open", involvement: "authored" });
+      assert.deepEqual(first.entries.map((entry) => entry.projectId).sort(), ids);
+      assert.equal(first.viewers["github.com p1"], "alice");
+      assert.equal(first.viewers["github.com p2"], "bob");
+      assert.isUndefined(first.viewers["github.com"]);
+      const refs = ids.map((projectId) => ({ projectId, repository: "acme/app", number: 1 }));
+      const stats = yield* service.listStats({ refs });
+      assert.deepEqual(stats.stats.map((stat) => [stat.projectId, stat.additions]).sort(), [
+        ["p1", 1],
+        ["p2", 2],
+      ]);
+      assert.equal((yield* service.summary(refs[0]!)).title, "alice");
+      accounts[0] = "carol";
+      const changed = yield* service.list({ state: "open", involvement: "authored" });
+      assert.equal(changed.viewers["github.com p1"], "carol");
+      assert.equal(changed.viewers["github.com p2"], "bob");
+      assert.equal((yield* service.summary(refs[0]!)).title, "carol");
+      yield* service.listStats({ refs });
+      assert.deepEqual(listingCalls.sort(), ["alice", "bob", "bob", "carol"]);
+      assert.deepEqual(statsCalls.sort(), ["alice", "bob", "carol"]);
+      accounts[0] = "unavailable";
+      const partial = yield* service.list({ state: "open" });
+      assert.deepEqual(
+        partial.entries.map((entry) => entry.projectId),
+        [ids[1]],
+      );
+      assert.deepEqual(
+        partial.errors.map((error) => error.projectId),
+        [ids[0]],
+      );
+      assert.isTrue(partial.providers[0]!.configured);
+      accounts[0] = "limited";
+      yield* service.list({ state: "open" });
+      assert.equal((yield* service.summary({ ...refs[1]!, allowStale: false })).title, "bob");
+    }),
+);
+
+it.effect.each(["unlinked", "gitlab", "no-repository"] as const)(
+  "keeps the requested project's account when another checkout has the GitHub repository: %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const selected = project({
+        id: "selected",
+        title: "Selected",
+        workspaceRoot: "/selected",
+        ...(scenario === "no-repository"
+          ? {}
+          : { repository: "acme/local", ...(scenario === "gitlab" ? { provider: "gitlab" } : {}) }),
+      });
+      const service = yield* makeService({
+        projects: [
+          selected,
+          project({
+            id: "other",
+            title: "Other",
+            workspaceRoot: "/other",
+            repository: "acme/remote",
+          }),
+        ],
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          projectIntegrations: {
+            ["other" as ProjectId]: {
+              supabase: {},
+              github: { account: "bob", accessToken: "private-bob", repository: "acme/remote" },
+            },
+          },
+        },
+        projectGitHub: ProjectGitHub.ProjectGitHubCredentials.of({
+          forProject: (id) =>
+            Effect.succeed(
+              id === "other"
+                ? Option.some({
+                    projectId: id,
+                    account: "bob",
+                    repository: "acme/remote",
+                    token: Redacted.make("private-bob"),
+                    fingerprint: "bob",
+                  })
+                : Option.none(),
+            ),
+          forDirectory: () => Effect.succeedNone,
+          forThread: () => Effect.succeedNone,
+          run: () => Effect.die("unused"),
+        }),
+        providers: [
+          fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+            readsPublicHostWithoutCheckout: true,
+            getChangeRequestSummary: ({ cwd }) =>
+              Effect.sync(() => {
+                assert.equal(cwd, "/selected");
+                return changeRequest(1, "2026-07-02T00:00:00Z");
+              }),
+          }),
+        ],
+      });
+      yield* service.summary({
+        projectId: selected.id,
+        host: "github.com",
+        repository: "acme/remote",
+        number: 1,
+      });
     }),
 );

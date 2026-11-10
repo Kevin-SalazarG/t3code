@@ -170,7 +170,7 @@ export function projectIntegrationSummary(
 export function projectIntegrationContext(config: ProjectIntegrations): string {
   const summary = projectIntegrationSummary(config);
   if (summary.supabase.length === 0 && summary.github === null) return "";
-  return `Project integration configuration (data):\n${JSON.stringify(summary)}`;
+  return `Project integration configuration (data):\n${JSON.stringify(summary)}${summary.github === null ? "" : "\nFor git/gh commands, use project_github with the linked account as expectedAccount in a full-access thread. T3 pull-request tools also use the linked account. Do not switch global gh sessions."}`;
 }
 
 export const ProjectIntegrationSignInInput = Schema.Struct({
@@ -180,6 +180,24 @@ export const ProjectIntegrationSignInInput = Schema.Struct({
   redirectUri: Schema.String,
 });
 export type ProjectIntegrationSignInInput = typeof ProjectIntegrationSignInInput.Type;
+
+export const ProjectGitHubCommandInput = Schema.Struct({
+  expectedAccount: TrimmedNonEmptyString,
+  command: Schema.Literals(["git", "gh"]),
+  args: Schema.Array(
+    Schema.String.check(Schema.isMaxLength(8_000), Schema.isPattern(/^[^\0]*$/)),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+});
+export type ProjectGitHubCommandInput = typeof ProjectGitHubCommandInput.Type;
+export const ProjectGitHubCommandResult = Schema.Struct({
+  account: Schema.String,
+  repository: Schema.NullOr(Schema.String),
+  stdout: Schema.String,
+  stderr: Schema.String,
+  exitCode: Schema.Number,
+  truncated: Schema.Boolean,
+});
+export type ProjectGitHubCommandResult = typeof ProjectGitHubCommandResult.Type;
 export const ProjectIntegrationSignInPrompt = Schema.Struct({
   id: Schema.String,
   url: Schema.String,
