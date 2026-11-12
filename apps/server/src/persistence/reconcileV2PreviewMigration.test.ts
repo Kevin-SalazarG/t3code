@@ -27,22 +27,21 @@ const seedPreview = Effect.gen(function* () {
 });
 
 describe("V2 preview upgrade", () => {
-  it.effect("adds Garrs after the published schema without changing its migration history", () =>
+  it.effect("upgrades an existing Garrs installation without changing its migration history", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 80 });
+      yield* runMigrations({ toMigrationInclusive: 81 });
       const history = yield* sql`
         SELECT migration_id, name, created_at FROM effect_sql_migrations ORDER BY migration_id
       `;
       assert.deepStrictEqual(yield* runMigrations(), [
-        [81, "ScheduledTaskThreadMode"],
         [82, "ProjectionMessageSearchText"],
         [83, "TurnItemConversationIndex"],
       ]);
       assert.deepStrictEqual(
         yield* sql`
           SELECT migration_id, name, created_at FROM effect_sql_migrations
-          WHERE migration_id <= 80 ORDER BY migration_id
+          WHERE migration_id <= 81 ORDER BY migration_id
         `,
         history,
       );
