@@ -95,6 +95,7 @@ export class ProjectIntegrationsError extends Schema.TaggedError<ProjectIntegrat
       "connection_not_found",
       "credentials",
       "forbidden",
+      "thread_not_ready",
       "not_found",
       "rate_limited",
       "unavailable",
@@ -114,6 +115,8 @@ export class ProjectIntegrationsError extends Schema.TaggedError<ProjectIntegrat
         return "This integration is no longer linked to this project.";
       case "credentials":
         return "The integration credential is missing or expired. Update its access token.";
+      case "thread_not_ready":
+        return "This operation requires an active full-access thread outside plan mode. Retry if the calling turn or workspace has changed.";
       case "forbidden":
         return "The integration credential cannot access this resource. Check its permissions.";
       case "not_found":
