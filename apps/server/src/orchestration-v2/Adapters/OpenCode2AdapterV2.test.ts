@@ -4186,10 +4186,14 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           runtimePolicy: policy(),
         });
         const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
-        yield* runtime.startTurn({
-          ...turnInput(thread),
-          runtimePolicy: { ...policy(), instructions: role, garrs: true },
-        });
+        const started = yield* runtime
+          .startTurn({
+            ...turnInput(thread),
+            runtimePolicy: { ...policy(), instructions: role, garrs: true },
+          })
+          .pipe(Effect.forkScoped);
+        yield* TestClock.adjust("250 millis");
+        yield* Fiber.join(started);
         assert.equal((yield* Fiber.join(terminal))?.status, "completed");
         yield* runtime.unloadThread!({ providerThread: thread });
       }).pipe(Effect.scoped),
@@ -4295,15 +4299,14 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         out("mcp.remove", { server, "location[directory]": WORK }),
         reply("mcp.remove", null),
       ]);
-      assert.equal(
-        (yield* Effect.result(
-          runtime.startTurn({
-            ...turnInput(thread),
-            runtimePolicy: { ...policy(), instructions: "ROLE-TEST", garrs: true },
-          }),
-        ))._tag,
-        "Failure",
-      );
+      const started = yield* Effect.result(
+        runtime.startTurn({
+          ...turnInput(thread),
+          runtimePolicy: { ...policy(), instructions: "ROLE-TEST", garrs: true },
+        }),
+      ).pipe(Effect.forkScoped);
+      yield* TestClock.adjust("250 millis");
+      assert.equal((yield* Fiber.join(started))._tag, "Failure");
       yield* runtime.unloadThread!({ providerThread: thread });
     }).pipe(Effect.scoped),
   );
