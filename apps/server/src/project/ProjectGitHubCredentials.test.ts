@@ -1,9 +1,23 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import { ProjectId, ThreadId, ProjectIntegrationsError } from "@t3tools/contracts";
+import {
+  ProjectId,
+  ThreadId,
+  ProjectIntegrationsError,
+  EventId,
+  RunId,
+  NodeId,
+  MessageId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  OrchestrationV2AppThread,
+  OrchestrationV2Run,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -33,6 +47,7 @@ const setup = Effect.fn("ProjectGitHubTest.setup")(function* (invalid = false) {
     accessToken: `private-${account}`,
   });
   const calls: string[] = [];
+  const state = { beforeToken: Effect.void };
   const processAccounts: Array<string | undefined> = [];
   const http = HttpClient.make((request) =>
     Effect.sync(() => {
@@ -90,14 +105,18 @@ const setup = Effect.fn("ProjectGitHubTest.setup")(function* (invalid = false) {
       },
     }),
     Layer.mock(Credentials.ProjectIntegrationCredentials)({
-      accessToken: (id) => Effect.succeed(id === first ? "private-alice" : "private-bob"),
+      accessToken: (id) =>
+        Effect.suspend(() =>
+          state.beforeToken.pipe(Effect.as(id === first ? "private-alice" : "private-bob")),
+        ),
     }),
     Layer.succeed(HttpClient.HttpClient, http),
-    NodeSqliteClient.layer({ filename: ":memory:" }),
+    ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
   );
   return {
     root,
     worktree,
+    state,
     calls,
     processAccounts,
     deps,
@@ -105,13 +124,83 @@ const setup = Effect.fn("ProjectGitHubTest.setup")(function* (invalid = false) {
   };
 });
 
+const seedCaller = Effect.fn("ProjectGitHubTest.seedCaller")(function* (worktreePath: string) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const at = DateTime.makeUnsafe("2026-11-11T00:00:00Z");
+  const id = ThreadId.make("thread");
+  const rootNodeId = NodeId.make("root");
+  const providerInstanceId = ProviderInstanceId.make("codex");
+  const modelSelection = { instanceId: providerInstanceId, model: "fixture" };
+  const thread = OrchestrationV2AppThread.make({
+    createdBy: "user",
+    creationSource: "web",
+    id,
+    projectId: second,
+    title: "GitHub caller",
+    providerInstanceId,
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath,
+    activeProviderThreadId: null,
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+    forkedFrom: null,
+    createdAt: at,
+    updatedAt: at,
+    archivedAt: null,
+    deletedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+  });
+  const run = OrchestrationV2Run.make({
+    id: RunId.make("run"),
+    threadId: id,
+    ordinal: 1,
+    providerInstanceId,
+    modelSelection,
+    providerThreadId: null,
+    userMessageId: MessageId.make("message"),
+    rootNodeId,
+    activeAttemptId: null,
+    status: "running",
+    requestedAt: at,
+    startedAt: at,
+    completedAt: null,
+    checkpointId: null,
+    contextHandoffId: null,
+  });
+  yield* projections.apply({
+    id: EventId.make("thread-created"),
+    type: "thread.created",
+    threadId: id,
+    occurredAt: at,
+    payload: thread,
+  });
+  yield* projections.apply({
+    id: EventId.make("run-created"),
+    type: "run.created",
+    threadId: id,
+    runId: run.id,
+    nodeId: rootNodeId,
+    driver: ProviderDriverKind.make("codex"),
+    providerInstanceId,
+    occurredAt: at,
+    payload: run,
+  });
+  return { projections, thread, run, at };
+});
+
 it.effect("uses separate accounts concurrently for nested projects and a registered worktree", () =>
   Effect.gen(function* () {
     const fixture = yield* setup();
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`CREATE TABLE orchestration_v2_projection_threads (thread_id text, project_id text, deleted_at text, payload_json text)`;
-      yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES ('thread', ${second}, NULL, ${JSON.stringify({ worktreePath: fixture.worktree, runtimeMode: "full-access", interactionMode: "default", activeRunId: "run", archivedAt: null })})`;
+      const seeded = yield* seedCaller(fixture.worktree);
+      expect(
+        yield* sql`SELECT json_type(payload_json, '$.activeRunId') AS type FROM orchestration_v2_projection_threads`,
+      ).toEqual([{ type: null }]);
       const credentials = yield* GitHub.ProjectGitHubCredentials;
       const results = yield* Effect.all(
         [
@@ -190,21 +279,43 @@ it.effect("uses separate accounts concurrently for nested projects and a registe
           })
           .pipe(Effect.flip)).code,
       ).toBe("invalid_selection");
-      for (const [mode, interaction, run] of [
-        ["approval-required", "default", "run"],
-        ["full-access", "plan", "run"],
-        ["full-access", "default", null],
+      for (const [runtimeMode, interactionMode, status, archived] of [
+        ["approval-required", "default", "running", false],
+        ["full-access", "plan", "running", false],
+        ["full-access", "default", "completed", false],
+        ["full-access", "default", "running", true],
       ] as const) {
-        yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = json_set(payload_json, '$.runtimeMode', ${mode}, '$.interactionMode', ${interaction}, '$.activeRunId', ${run})`;
-        expect(
-          (yield* credentials
-            .run(ThreadId.make("thread"), {
-              expectedAccount: "bob",
-              command: "gh",
-              args: ["pr", "list"],
-            })
-            .pipe(Effect.flip)).code,
-        ).toBe("forbidden");
+        yield* seeded.projections.apply({
+          id: EventId.make("thread-mode"),
+          type: "thread.metadata-updated",
+          threadId: seeded.thread.id,
+          occurredAt: seeded.at,
+          payload: {
+            ...seeded.thread,
+            runtimeMode,
+            interactionMode,
+            archivedAt: archived ? seeded.at : null,
+          },
+        });
+        yield* seeded.projections.apply({
+          id: EventId.make("run-status"),
+          type: "run.updated",
+          threadId: seeded.thread.id,
+          runId: seeded.run.id,
+          driver: ProviderDriverKind.make("codex"),
+          providerInstanceId: seeded.thread.providerInstanceId,
+          occurredAt: seeded.at,
+          payload: {
+            ...seeded.run,
+            status,
+            completedAt: status === "completed" ? seeded.at : null,
+          },
+        });
+        const refusal = yield* credentials
+          .run(seeded.thread.id, { expectedAccount: "bob", command: "gh", args: ["pr", "list"] })
+          .pipe(Effect.flip);
+        expect(refusal.code).toBe("thread_not_ready");
+        expect(refusal.message).toContain("active full-access thread");
       }
       expect(fixture.processAccounts).toEqual(["bob"]);
       const settings = yield* Settings.ServerSettingsService;
@@ -236,6 +347,62 @@ it.effect(
         expect(error).toBeInstanceOf(ProjectIntegrationsError);
         expect(calls).toEqual([]);
         expect(JSON.stringify(error)).not.toContain("private-");
+      }).pipe(Effect.provide(fixture.layer));
+    }).pipe(Effect.provide(node)),
+);
+
+it.effect.each(["completed", "replaced", "plan"] as const)(
+  "rechecks the real caller before starting GitHub commands when its turn becomes %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      yield* Effect.gen(function* () {
+        const { projections, thread, run, at } = yield* seedCaller(fixture.worktree);
+        fixture.state.beforeToken = Effect.gen(function* () {
+          if (scenario === "plan") {
+            yield* projections.apply({
+              id: EventId.make("plan-mode"),
+              type: "thread.interaction-mode-updated",
+              threadId: thread.id,
+              occurredAt: at,
+              payload: { ...thread, interactionMode: "plan" },
+            });
+            return;
+          }
+          yield* projections.apply({
+            id: EventId.make("run-ended"),
+            type: "run.updated",
+            threadId: thread.id,
+            runId: run.id,
+            driver: ProviderDriverKind.make("codex"),
+            providerInstanceId: thread.providerInstanceId,
+            occurredAt: at,
+            payload: { ...run, status: "completed", completedAt: at },
+          });
+          if (scenario === "replaced")
+            yield* projections.apply({
+              id: EventId.make("new-run"),
+              type: "run.created",
+              threadId: thread.id,
+              runId: RunId.make("replacement"),
+              driver: ProviderDriverKind.make("codex"),
+              providerInstanceId: thread.providerInstanceId,
+              occurredAt: at,
+              payload: { ...run, id: RunId.make("replacement"), ordinal: 2 },
+            });
+        }).pipe(Effect.orDie);
+        const credentials = yield* GitHub.ProjectGitHubCredentials;
+        const refusal = yield* credentials
+          .run(thread.id, {
+            expectedAccount: "bob",
+            command: "git",
+            args: ["push", "origin", "feature/test"],
+          })
+          .pipe(Effect.flip);
+        expect(refusal.code).toBe("thread_not_ready");
+        expect(refusal.message).toContain("active full-access thread");
+        expect(fixture.calls).toEqual(["Bearer private-bob"]);
+        expect(fixture.processAccounts).toEqual([]);
       }).pipe(Effect.provide(fixture.layer));
     }).pipe(Effect.provide(node)),
 );

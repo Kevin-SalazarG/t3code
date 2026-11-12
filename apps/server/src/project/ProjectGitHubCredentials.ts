@@ -22,6 +22,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Settings from "../serverSettings.ts";
 import * as Credentials from "./ProjectIntegrationCredentials.ts";
@@ -60,6 +61,7 @@ export class ProjectGitHubCredentials extends Context.Service<
 
 const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
   const settings = yield* Settings.ServerSettingsService;
   const credentials = yield* Credentials.ProjectIntegrationCredentials;
   const http = yield* HttpClient.HttpClient;
@@ -219,32 +221,20 @@ const make = Effect.gen(function* () {
           ];
     if (!permitted.includes(input.args[0] ?? ""))
       return yield* new ProjectIntegrationsError({ code: "invalid_selection" });
-    const readCaller = sql<{
-      projectId: string;
-      root: string | null;
-      mode: string;
-      interaction: string;
-      run: string | null;
-      archived: string | null;
-    }>`
-      SELECT project_id AS "projectId", json_extract(payload_json, '$.worktreePath') AS root,
-      json_extract(payload_json, '$.runtimeMode') AS mode, json_extract(payload_json, '$.interactionMode') AS interaction,
-      json_extract(payload_json, '$.activeRunId') AS run, json_extract(payload_json, '$.archivedAt') AS archived
-      FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId} AND deleted_at IS NULL
-    `.pipe(
-      NodeSqliteClient.readOnly,
-      Effect.mapError(() => new ProjectIntegrationsError({ code: "persistence" })),
-    );
-    const caller = (yield* readCaller)[0];
+    const readCaller = projections
+      .getThreadShell(threadId)
+      .pipe(Effect.mapError(() => new ProjectIntegrationsError({ code: "persistence" })));
+    const caller = yield* readCaller;
     if (
-      !caller ||
-      caller.mode !== "full-access" ||
-      caller.interaction !== "default" ||
-      caller.run === null ||
-      caller.archived !== null
+      caller === null ||
+      caller.deletedAt !== null ||
+      caller.archivedAt !== null ||
+      caller.runtimeMode !== "full-access" ||
+      caller.interactionMode !== "default" ||
+      caller.activeRunId === null
     )
-      return yield* new ProjectIntegrationsError({ code: "forbidden" });
-    const binding = yield* forProject(ProjectId.make(caller.projectId));
+      return yield* new ProjectIntegrationsError({ code: "thread_not_ready" });
+    const binding = yield* forProject(caller.projectId);
     if (Option.isNone(binding))
       return yield* new ProjectIntegrationsError({ code: "connection_not_found" });
     if (binding.value.account.toLowerCase() !== input.expectedAccount.toLowerCase())
@@ -254,22 +244,25 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(() => new ProjectIntegrationsError({ code: "persistence" })));
     if (Option.isNone(project))
       return yield* new ProjectIntegrationsError({ code: "project_not_found" });
-    const current = (yield* readCaller)[0];
+    const current = yield* readCaller;
     if (
-      !current ||
-      current.run !== caller.run ||
-      current.root !== caller.root ||
-      current.mode !== "full-access" ||
-      current.interaction !== "default" ||
-      current.archived !== null
+      current === null ||
+      current.deletedAt !== null ||
+      current.archivedAt !== null ||
+      current.projectId !== caller.projectId ||
+      current.providerInstanceId !== caller.providerInstanceId ||
+      current.activeRunId !== caller.activeRunId ||
+      current.worktreePath !== caller.worktreePath ||
+      current.runtimeMode !== "full-access" ||
+      current.interactionMode !== "default"
     )
-      return yield* new ProjectIntegrationsError({ code: "forbidden" });
+      return yield* new ProjectIntegrationsError({ code: "thread_not_ready" });
     const output = yield* process
       .run({
         operation: "ProjectGitHubCredentials.run",
         command: input.command,
         args: input.args,
-        cwd: caller.root ?? project.value.workspaceRoot,
+        cwd: caller.worktreePath ?? project.value.workspaceRoot,
         allowNonZeroExit: true,
         maxOutputBytes: 100_000,
         timeoutMs: 120_000,
@@ -297,4 +290,6 @@ const make = Effect.gen(function* () {
   });
   return ProjectGitHubCredentials.of({ forProject, forDirectory, forThread, run });
 });
-export const layer = Layer.effect(ProjectGitHubCredentials, make);
+export const layer = Layer.effect(ProjectGitHubCredentials, make).pipe(
+  Layer.provide(ProjectionStore.layer),
+);
