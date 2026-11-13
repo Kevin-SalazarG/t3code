@@ -178,7 +178,7 @@ export class SupabaseDatabaseError extends Schema.TaggedError<SupabaseDatabaseEr
       case "migration_order":
         return "Apply the earliest pending local migration first. A version older than the latest remote migration requires manual reconciliation.";
       case "unsupported_migration":
-        return "This runner supports transactional SQL migrations. Use Supabase CLI for transaction=false files, transaction control or commands that cannot run in a transaction.";
+        return "T3 supports transactional migrations, including a plain outer BEGIN/COMMIT. This file requires unsupported transaction control or a command that cannot run atomically. Keep the original file and report this limitation; changing credentials will not resolve it.";
       case "outcome_unknown":
         return "The remote operation may have completed. Inspect migration history or query the resulting state before retrying; do not create a new migration to repeat it.";
       case "persistence":

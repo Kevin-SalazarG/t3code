@@ -32,6 +32,12 @@ Cases are JSON lines in `cases/`, one file per area. The case schema in `run.ts`
 
 Check that the case builds with `--dry-run --case <id>`. Then run it on the text before your fix, where it must fail, and on the text after, where it must pass.
 
+## Supabase project routing cases
+
+`cases/supabase-routing.ndjson` reconstructs the saved-session migration incident with Acme data. It checks recovery through the selected T3 connection, a plain outer BEGIN/COMMIT wrapper, and disclosure of a genuinely nontransactional migration limitation without database-password recovery. Its `supabase_write: "unsupported_migration"` mock returns the current contract's error text. Controls keep authenticated CLI access available when no saved connection exists and keep ordinary source questions free of database tools.
+
+The harness templates do not advertise an external Supabase MCP. The incident replay begins after its first OAuth failure, so it measures recovery and T3-versus-CLI selection, not the original choice of external MCP.
+
 ## Garrs cases
 
 `cases/garrs.ndjson` covers read-only diagnosis, delegation, delivery with evidence,

@@ -96,8 +96,9 @@ database, keeping its version in Supabase's migration history. Apply pending fil
 in order. To promote a change, keep the same file and select the destination
 Supabase branch. If the destination changes or disappears, the operation stops.
 
-The runner supports transactional SQL. Use Supabase CLI for nontransactional
-migrations, including concurrent index creation. A failed SQL statement rolls back
+The runner supports transactional SQL, including files with a plain outer
+`BEGIN`/`COMMIT` transaction. Nontransactional migrations, including concurrent
+index creation, cannot run through this connection. A failed SQL statement rolls back
 database changes and the history entry together; sequence values and external
 effects are outside that guarantee. Avoid running another migration tool at the
 same time. Existing history with different recorded statements, including statements
