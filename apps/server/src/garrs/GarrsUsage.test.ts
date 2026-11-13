@@ -242,6 +242,7 @@ describe("Garrs cost estimates", () => {
           outputCostPerToken: 4,
           cacheReadCostPerToken: 1,
           cacheCreationCostPerToken: 3,
+          cacheCreation1hCostPerToken: 3,
           contextTiers: [],
           fast: null,
           ultrafast: null,

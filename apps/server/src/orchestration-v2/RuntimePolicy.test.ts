@@ -135,6 +135,7 @@ const layerWithPolicy = (policy?: ManagedPolicySummary) =>
           Effect.succeedSome({
             projectId,
             title: "Project",
+            hasCustomTitle: false,
             workspaceRoot: "/project-root",
             defaultModelSelection: null,
             defaultThreadEnvMode: null,
@@ -335,6 +336,7 @@ it.effect("restricts Garrs writers to an isolated checkout with Codex's filesyst
             Effect.succeedSome({
               projectId,
               title: "Project",
+              hasCustomTitle: false,
               workspaceRoot: root,
               defaultModelSelection: null,
               defaultThreadEnvMode: null,

@@ -106,6 +106,7 @@ const setup = (
               Effect.succeedSome({
                 projectId: id,
                 title: "App",
+                hasCustomTitle: false,
                 workspaceRoot: "/home/user/app",
                 defaultModelSelection: null,
                 defaultThreadEnvMode: null,

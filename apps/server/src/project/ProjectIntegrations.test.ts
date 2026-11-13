@@ -116,6 +116,7 @@ const setup = (
                   : Option.some({
                       projectId: id,
                       title: "App",
+                      hasCustomTitle: false,
                       workspaceRoot: `/home/user/${id}`,
                       defaultModelSelection: null,
                       defaultThreadEnvMode: null,

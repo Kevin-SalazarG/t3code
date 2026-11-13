@@ -143,6 +143,7 @@ const setup = Effect.fn("SupabaseDatabaseTest.setup")(function* (
         Effect.succeedSome({
           projectId,
           title: "App",
+          hasCustomTitle: false,
           workspaceRoot: root,
           defaultModelSelection: null,
           defaultThreadEnvMode: null,

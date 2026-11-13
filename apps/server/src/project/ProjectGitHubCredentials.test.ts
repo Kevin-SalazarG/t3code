@@ -101,7 +101,12 @@ const setup = Effect.fn("ProjectGitHubTest.setup")(function* (invalid = false) {
       listShells: () => Effect.succeed([project(first, root), project(second, `${root}/nested`)]),
       get: (id) => {
         const { id: _id, ...row } = project(id, root);
-        return Effect.succeedSome({ ...row, projectId: id, deletedAt: null });
+        return Effect.succeedSome({
+          ...row,
+          projectId: id,
+          hasCustomTitle: false,
+          deletedAt: null,
+        });
       },
     }),
     Layer.mock(Credentials.ProjectIntegrationCredentials)({
