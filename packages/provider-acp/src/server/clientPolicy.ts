@@ -11,6 +11,7 @@ export interface AcpRuntimePolicy {
   readonly sandboxPolicy?: unknown;
   /** Garrs ACP turns start only inside T3's OS sandbox, which bounds what any tool can write. */
   readonly garrs?: boolean | undefined;
+  readonly workspace?: { readonly extraRoots: ReadonlyArray<string> } | undefined;
 }
 
 export type AcpPermissionDisposition = "allow" | "ask" | "deny";
@@ -113,15 +114,16 @@ function acpWorkspaceWriteAllowsMutation(
     const canonicalCwd = acpCanonicalPathForContainment(cwd);
     if (canonicalCwd !== undefined) roots.push(canonicalCwd);
   }
-  const writableRoots = sandboxPolicy.writableRoots;
-  if (Array.isArray(writableRoots)) {
-    for (const writableRoot of writableRoots) {
-      if (typeof writableRoot !== "string") continue;
-      const resolved = resolveAcpPermissionPath(writableRoot, cwd);
-      if (resolved === undefined) continue;
-      const canonicalRoot = acpCanonicalPathForContainment(resolved);
-      if (canonicalRoot !== undefined) roots.push(canonicalRoot);
-    }
+  const writableRoots = [
+    ...(Array.isArray(sandboxPolicy.writableRoots) ? sandboxPolicy.writableRoots : []),
+    ...(runtimePolicy.workspace?.extraRoots ?? []),
+  ];
+  for (const writableRoot of writableRoots) {
+    if (typeof writableRoot !== "string") continue;
+    const resolved = resolveAcpPermissionPath(writableRoot, cwd);
+    if (resolved === undefined) continue;
+    const canonicalRoot = acpCanonicalPathForContainment(resolved);
+    if (canonicalRoot !== undefined) roots.push(canonicalRoot);
   }
   if (roots.length === 0) return false;
 

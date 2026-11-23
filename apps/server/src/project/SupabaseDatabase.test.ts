@@ -145,6 +145,7 @@ const setup = Effect.fn("SupabaseDatabaseTest.setup")(function* (
           title: "App",
           hasCustomTitle: false,
           workspaceRoot: root,
+          trackedFolders: [],
           defaultModelSelection: null,
           defaultThreadEnvMode: null,
           autoPull: false,

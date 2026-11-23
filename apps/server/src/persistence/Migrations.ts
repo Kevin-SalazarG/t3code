@@ -94,19 +94,31 @@ import Migration0083 from "./Migrations/083_TurnItemConversationIndex.ts";
 import Migration0084 from "./Migrations/084_CommandReadIndexes.ts";
 import Migration0085 from "./Migrations/085_LastExecutedRunIndex.ts";
 import Migration0086 from "./Migrations/086_TurnItemCounts.ts";
-import Migration0087 from "./Migrations/086_QueuedTurnInputIndex.ts";
-import Migration0088 from "./Migrations/087_ProjectionProjectsCustomTitle.ts";
-import Migration0089 from "./Migrations/088_TurnItemTypeStatusIndex.ts";
-import Migration0090 from "./Migrations/089_ShellThreadReadIndexes.ts";
-import Migration0091 from "./Migrations/090_AuthConnectDevices.ts";
-import Migration0092 from "./Migrations/091_AuthConnectDeniedRequests.ts";
-import Migration0093 from "./Migrations/092_QueuedTurnInputIndexJsonValid.ts";
-import Migration0094 from "./Migrations/093_ProviderTurnAttemptIndex.ts";
-import Migration0095 from "./Migrations/094_TurnItemMessageOrdinalIndex.ts";
-import Migration0096 from "./Migrations/095_TurnItemInlineWorkOutput.ts";
-import Migration0097 from "./Migrations/096_RepairStaleTitleRegeneration.ts";
-import Migration0098 from "./Migrations/097_IssueTrackerBindings.ts";
-import Migration0099 from "./Migrations/098_ActiveShellIndexIndexes.ts";
+import Migration0087 from "./Migrations/087_QueuedTurnInputIndex.ts";
+import Migration0088 from "./Migrations/088_ProjectionProjectsCustomTitle.ts";
+import Migration0089 from "./Migrations/089_TurnItemTypeStatusIndex.ts";
+import Migration0090 from "./Migrations/090_ShellThreadReadIndexes.ts";
+import Migration0091 from "./Migrations/091_AuthConnectDevices.ts";
+import Migration0092 from "./Migrations/092_AuthConnectDeniedRequests.ts";
+import Migration0093 from "./Migrations/093_QueuedTurnInputIndexJsonValid.ts";
+import Migration0094 from "./Migrations/094_ProviderTurnAttemptIndex.ts";
+import Migration0095 from "./Migrations/095_TurnItemMessageOrdinalIndex.ts";
+import Migration0096 from "./Migrations/096_TurnItemInlineWorkOutput.ts";
+import Migration0097 from "./Migrations/097_RepairStaleTitleRegeneration.ts";
+import Migration0098 from "./Migrations/098_IssueTrackerBindings.ts";
+import Migration0099 from "./Migrations/099_ActiveShellIndexIndexes.ts";
+import Migration0100 from "./Migrations/100_BackgroundRecoveryIndexes.ts";
+import Migration0101 from "./Migrations/101_TurnStartReadIndexes.ts";
+import Migration0102 from "./Migrations/102_DelegatedTaskReadIndexes.ts";
+import Migration0103 from "./Migrations/103_ThreadItemCounts.ts";
+import Migration0104 from "./Migrations/104_IssueTrackerAdditionalScopes.ts";
+import Migration0105 from "./Migrations/105_ProjectionProjectsTrackedFolders.ts";
+import Migration0106 from "./Migrations/106_TaskFolders.ts";
+import Migration0107 from "./Migrations/107_WorktreePathKeyIndex.ts";
+import Migration0108 from "./Migrations/108_DeferredSlashCommandIndex.ts";
+import Migration0109 from "./Migrations/109_AgentFeedback.ts";
+import Migration0110 from "./Migrations/110_IssueTrackerAccounts.ts";
+import Migration0111 from "./Migrations/111_Workflows.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -209,6 +221,18 @@ const migrationEntries = [
   [97, "RepairStaleTitleRegeneration", Migration0097],
   [98, "IssueTrackerBindings", Migration0098],
   [99, "ActiveShellIndexIndexes", Migration0099],
+  [100, "BackgroundRecoveryIndexes", Migration0100],
+  [101, "TurnStartReadIndexes", Migration0101],
+  [102, "DelegatedTaskReadIndexes", Migration0102],
+  [103, "ThreadItemCounts", Migration0103],
+  [104, "IssueTrackerAdditionalScopes", Migration0104],
+  [105, "ProjectionProjectsTrackedFolders", Migration0105],
+  [106, "TaskFolders", Migration0106],
+  [107, "WorktreePathKeyIndex", Migration0107],
+  [108, "DeferredSlashCommandIndex", Migration0108],
+  [109, "AgentFeedback", Migration0109],
+  [110, "IssueTrackerAccounts", Migration0110],
+  [111, "Workflows", Migration0111],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

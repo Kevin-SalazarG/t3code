@@ -118,6 +118,7 @@ const setup = (
                       title: "App",
                       hasCustomTitle: false,
                       workspaceRoot: `/home/user/${id}`,
+                      trackedFolders: [],
                       defaultModelSelection: null,
                       defaultThreadEnvMode: null,
                       autoPull: false,

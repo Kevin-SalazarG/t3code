@@ -62,6 +62,7 @@ const setup = Effect.fn("ProjectGitHubTest.setup")(function* (invalid = false) {
   const project = (id: ProjectId, workspaceRoot: string) => ({
     id,
     workspaceRoot,
+    trackedFolders: [],
     title: id,
     repositoryIdentity: null,
     defaultModelSelection: null,

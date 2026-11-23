@@ -13,14 +13,9 @@ import {
   isOrchestrationV2WorkActive,
 } from "@t3tools/contracts";
 import { formatUsd, makeWindow } from "@t3tools/shared/usageFormat";
-import {
-  collectProviderUsageLimits,
-  formatDuration,
-  type LimitPace,
-  limitsNotice,
-  paceOf,
-  remainingPercent,
-} from "@t3tools/shared/usageLimits";
+import { type LimitPace, paceOf, remainingPercent } from "@t3tools/shared/usageLimits";
+import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { msg, useGT, useMessages } from "gt-react";
 import { AsyncResult } from "effect/reactivity";
 import {
   BotIcon,
@@ -48,15 +43,17 @@ import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "../usage/usageProviders";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
+import { nextPoolReset, poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
 
 const PACE_LABEL: Record<LimitPace, string> = {
-  ahead: "Ahead of pace",
-  on: "On pace",
-  under: "Under pace",
+  ahead: msg("Ahead of pace"),
+  on: msg("On pace"),
+  under: msg("Under pace"),
 };
 
 export interface ThreadDetailsUsageInput {
   readonly providerInstanceId: ProviderInstanceId | null;
+  readonly model?: string | null;
   readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots;
   readonly contextWindow: ContextWindowSnapshot | null;
@@ -73,6 +70,7 @@ const LIMITS_REFRESH_MS = 60_000;
 /** The selected instance's own limits and spend, plus the thread's context and prompt cache use. */
 export function ThreadDetailsUsage({
   providerInstanceId,
+  model,
   providers,
   sources,
   contextWindow,
@@ -82,19 +80,20 @@ export function ThreadDetailsUsage({
   subagents,
   settledRunId,
 }: ThreadDetailsUsageInput) {
+  const m = useMessages();
+  const gt = useGT();
   const cardRef = useRef<HTMLElement | null>(null);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
   const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
-  // The instance's own probe comes first so each login shows its own numbers; the merged report
-  // only fills in accounts known solely through an external limits source.
-  const limits =
-    provider?.usageLimits ??
-    (providerInstanceId !== null
-      ? collectProviderUsageLimits(providerInstanceId, providers, sources, now)?.accounts.find(
-          (entry) => entry.instanceId === providerInstanceId,
-        )?.limits
-      : undefined);
+  const resolved = resolveThreadDetailsLimits(
+    providerInstanceId,
+    model ?? null,
+    providers,
+    sources,
+    now,
+  );
+  const limits = resolved?.kind === "instance" ? resolved.limits : undefined;
   const refreshProviders = useStableCallback(
     useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: false }),
   );
@@ -112,7 +111,7 @@ export function ThreadDetailsUsage({
     const timer = window.setInterval(refreshIfStale, LIMITS_REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [environmentId, providerInstanceId, checkedAt, refreshProviders]);
-  const notice = limits ? limitsNotice(limits) : null;
+  const notice = limits ? limitsNotice(limits, m) : null;
   const cacheHit = cacheHitPercent(contextWindow);
   const turnUsage = latestTurnUsages(providerTurns, providerThreadId);
   const growth =
@@ -132,10 +131,10 @@ export function ThreadDetailsUsage({
     driver !== undefined &&
     usageKindOf(driver) !== null &&
     readEnvironmentScope(environmentId, AuthDiagnosticsReadScope);
-  if (!limits && !contextWindow) return null;
+  if (!resolved && !contextWindow) return null;
   const kind = driver ? usageKindOf(driver) : null;
   const accountName =
-    provider?.displayName ?? (kind ? PROVIDER_PRESENTATION[kind].label : null) ?? "Usage";
+    provider?.displayName ?? (kind ? PROVIDER_PRESENTATION[kind].label : null) ?? gt("Usage");
 
   return (
     <ThreadDetailsSection
@@ -167,14 +166,49 @@ export function ThreadDetailsUsage({
         {notice ? (
           <UsageRow
             icon={ClockIcon}
-            label="Limits"
+            label={gt("Limits")}
             left={null}
-            value="Unavailable"
+            value={gt("Unavailable")}
             tooltip={<span className="text-foreground">{notice}</span>}
           />
         ) : null}
         {limits && !notice
           ? limits.windows.map((window) => <LimitRow key={window.id} window={window} now={now} />)
+          : null}
+        {resolved?.kind === "pool"
+          ? resolved.windows.map((window) => {
+              const next = nextPoolReset(window, now);
+              const sources = poolSources(window);
+              return (
+                <UsageRow
+                  key={window.id}
+                  icon={CalendarIcon}
+                  label={window.label}
+                  left={window.remainingPercent}
+                  tooltip={
+                    <>
+                      <span className="text-foreground">
+                        {gt("{label}: {left}% left across {count} accounts", {
+                          label: window.label,
+                          left: window.remainingPercent,
+                          count: window.members.length,
+                        })}
+                      </span>
+                      {next ? (
+                        <span className="text-muted-foreground">
+                          {gt("Resets in {duration}", {
+                            duration: formatDuration(next.at - now, m),
+                          })}
+                        </span>
+                      ) : null}
+                      {sources.hubs.length ? (
+                        <span className="text-muted-foreground">{sources.hubs.join(", ")}</span>
+                      ) : null}
+                    </>
+                  }
+                />
+              );
+            })
           : null}
         {contextWindow ? (
           <ContextRow usage={contextWindow} growth={growth} spaced={limits !== undefined} />
@@ -182,27 +216,36 @@ export function ThreadDetailsUsage({
         {cacheHit !== null ? (
           <UsageRow
             icon={ZapIcon}
-            label="Cache"
+            label={gt("Cache")}
             left={cacheHit}
             muted
             toneless
             tooltip={
               <>
                 <span className="text-foreground">
-                  {cacheHit}% of input tokens were read from the prompt cache
+                  {gt("{percent}% of input tokens were read from the prompt cache", {
+                    percent: cacheHit,
+                  })}
                 </span>
                 {cacheLeftMs !== null ? (
                   <span className="text-muted-foreground">
-                    Cache expires in {formatDuration(cacheLeftMs)}
+                    {gt("Cache expires in {duration}", {
+                      duration: formatDuration(cacheLeftMs, m),
+                    })}
                   </span>
                 ) : null}
                 {turnUsage.latest?.outputTokens !== undefined ? (
                   <span className="text-muted-foreground">
-                    Last turn: {formatContextWindowTokens(turnUsage.latest.outputTokens)} output
+                    {gt("Last turn: {output} output tokens", {
+                      output: formatContextWindowTokens(turnUsage.latest.outputTokens),
+                    })}
                     {turnUsage.latest.reasoningOutputTokens
-                      ? `, ${formatContextWindowTokens(turnUsage.latest.reasoningOutputTokens)} reasoning`
-                      : ""}{" "}
-                    tokens
+                      ? gt(", {reasoning} reasoning tokens", {
+                          reasoning: formatContextWindowTokens(
+                            turnUsage.latest.reasoningOutputTokens,
+                          ),
+                        })
+                      : null}
                   </span>
                 ) : null}
               </>
@@ -220,13 +263,12 @@ export function ThreadDetailsUsage({
         {activeAgents > 0 ? (
           <UsageRow
             icon={BotIcon}
-            label="Agents"
+            label={gt("Agents")}
             left={null}
-            value={`${activeAgents} running`}
+            value={gt("{count} running", { count: activeAgents })}
             tooltip={
               <span className="text-foreground">
-                {activeAgents} {activeAgents === 1 ? "subagent is" : "subagents are"} working in
-                this thread
+                {gt("{count} subagents working in this thread", { count: activeAgents })}
               </span>
             }
           />
@@ -279,6 +321,7 @@ function TodayCostRow({
   readonly providers: readonly ServerProvider[];
   readonly settledRunId: RunId | null;
 }) {
+  const gt = useGT();
   const input = makeWindow(1);
   const result = useAtomValue(serverEnvironment.usageSummary({ environmentId, input }));
   const refreshSummary = useStableCallback(() => {
@@ -320,17 +363,22 @@ function TodayCostRow({
   return (
     <UsageRow
       icon={CoinsIcon}
-      label="Today"
+      label={gt("Today")}
       left={null}
       className="mt-2"
       value={`≈ ${formatUsd(cost)}`}
       tooltip={
         <>
           <span className="text-foreground">
-            {provider.displayName ?? PROVIDER_PRESENTATION[kind].label} today: ≈ {formatUsd(cost)}
+            {gt("{provider} today: ≈ {cost}", {
+              provider: provider.displayName ?? PROVIDER_PRESENTATION[kind].label,
+              cost: formatUsd(cost),
+            })}
           </span>
           <span className="text-muted-foreground">
-            Estimated from local transcripts{unpriced ? "; some models have no price" : ""}
+            {unpriced
+              ? gt("Estimated from local transcripts; some models have no price")
+              : gt("Estimated from local transcripts")}
           </span>
         </>
       }
@@ -352,6 +400,8 @@ function LimitRow({
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = remainingPercent(window);
   const pace = paceOf(window, now);
@@ -365,18 +415,35 @@ function LimitRow({
       tooltip={
         <>
           <span className="text-foreground">
-            {window.label}: {left}% left
+            {gt("{label}: {left}% left", { label: window.label, left })}
           </span>
           {window.resetsAt && resetsAt > now ? (
             <span className="text-muted-foreground">
-              Resets in {formatDuration(resetsAt - now)} ·{" "}
-              {formatUpcomingTimestamp(window.resetsAt, timestampFormat, now)}
+              {gt("Resets in {duration} · {time}", {
+                duration: formatDuration(resetsAt - now, m),
+                time: formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m),
+              })}
             </span>
           ) : null}
-          {pace ? <span className="text-muted-foreground">{PACE_LABEL[pace]}</span> : null}
+          {pace ? <span className="text-muted-foreground">{m(PACE_LABEL[pace])}</span> : null}
         </>
       }
     />
+  );
+}
+
+export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowSnapshot }) {
+  const gt = useGT();
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-context-heading"
+      title={gt("Context window")}
+      showHeading={false}
+    >
+      <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
+        <ContextRow usage={usage} growth={null} spaced={false} />
+      </div>
+    </ThreadDetailsSection>
   );
 }
 
@@ -389,6 +456,8 @@ function ContextRow({
   readonly growth: number | null;
   readonly spaced: boolean;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const maxTokens = usage.maxTokens ?? null;
   const left =
     maxTokens !== null && usage.usedPercentage !== null
@@ -398,27 +467,37 @@ function ContextRow({
   return (
     <UsageRow
       icon={GaugeIcon}
-      label="Context"
+      label={gt("Context", { $context: "context window row label" })}
       left={left}
       muted
       className={cn(spaced && "mt-2")}
       tooltip={
         <>
-          {left !== null ? <span className="text-foreground">Context: {left}% left</span> : null}
+          {left !== null ? (
+            <span className="text-foreground">{gt("Context: {left}% left", { left })}</span>
+          ) : null}
           <span className={left !== null ? "text-muted-foreground" : "text-foreground"}>
             {maxTokens !== null
-              ? `${used} of ${formatContextWindowTokens(maxTokens)} tokens used`
-              : `${used} tokens used`}
+              ? gt("{used} of {max} tokens used", {
+                  used,
+                  max: formatContextWindowTokens(maxTokens),
+                })
+              : gt("{used} tokens used", { used })}
           </span>
           {usage.autoCompactThreshold != null && usage.autoCompactThreshold > 0 ? (
             <span className="text-muted-foreground">
-              {formatContextWindowCompactionMessage(usage.autoCompactThreshold)}
+              {formatContextWindowCompactionMessage(usage.autoCompactThreshold, m)}
             </span>
           ) : null}
           {growth !== null && growth !== 0 ? (
             <span className="text-muted-foreground">
-              {growth > 0 ? "Grew" : "Shrank"} {formatContextWindowTokens(Math.abs(growth))} since
-              the previous turn
+              {growth > 0
+                ? gt("Grew {tokens} since the previous turn", {
+                    tokens: formatContextWindowTokens(Math.abs(growth)),
+                  })
+                : gt("Shrank {tokens} since the previous turn", {
+                    tokens: formatContextWindowTokens(Math.abs(growth)),
+                  })}
             </span>
           ) : null}
         </>
