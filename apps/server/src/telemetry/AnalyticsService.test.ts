@@ -188,6 +188,15 @@ const sendFor = (
     return batches;
   });
 
+it.effect("the kev runtime does not queue analytics", () =>
+  Effect.gen(function* () {
+    const analytics = yield* AnalyticsService.AnalyticsService;
+    assert.isFalse(yield* analytics.record("test.product-event"));
+    yield* analytics.recordOwners([{ source: "connect", ownerId: "a".repeat(64) }], "client");
+    yield* analytics.flush;
+  }).pipe(Effect.provide(AnalyticsService.layerDisabled)),
+);
+
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService test", (it) => {
   it.effect("waits for desktop shell consent and honors a late telemetry opt-out", () =>
     Effect.gen(function* () {
