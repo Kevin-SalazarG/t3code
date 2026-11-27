@@ -13,7 +13,12 @@ import {
   isOrchestrationV2WorkActive,
 } from "@t3tools/contracts";
 import { formatUsd, makeWindow } from "@t3tools/shared/usageFormat";
-import { type LimitPace, paceOf, remainingPercent } from "@t3tools/shared/usageLimits";
+import {
+  type LimitPace,
+  paceOf,
+  paceRemainingPercent,
+  remainingPercent,
+} from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { msg, useGT, useMessages } from "gt-react";
 import { AsyncResult } from "effect/reactivity";
@@ -43,7 +48,12 @@ import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "../usage/usageProviders";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { nextPoolReset, poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import {
+  nextPoolReset,
+  poolSources,
+  resolveThreadDetailsLimits,
+  resolveThreadHttpQuotas,
+} from "./ThreadDetailsUsage.logic";
 
 const PACE_LABEL: Record<LimitPace, string> = {
   ahead: msg("Ahead of pace"),
@@ -93,6 +103,7 @@ export function ThreadDetailsUsage({
     sources,
     now,
   );
+  const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
   const limits = resolved?.kind === "instance" ? resolved.limits : undefined;
   const refreshProviders = useStableCallback(
     useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: false }),
@@ -131,7 +142,7 @@ export function ThreadDetailsUsage({
     driver !== undefined &&
     usageKindOf(driver) !== null &&
     readEnvironmentScope(environmentId, AuthDiagnosticsReadScope);
-  if (!resolved && !contextWindow) return null;
+  if (!resolved && !contextWindow && quotas.length === 0) return null;
   const kind = driver ? usageKindOf(driver) : null;
   const accountName =
     provider?.displayName ?? (kind ? PROVIDER_PRESENTATION[kind].label : null) ?? gt("Usage");
@@ -163,7 +174,7 @@ export function ThreadDetailsUsage({
       }
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
-        {notice ? (
+        {notice && quotas.length === 0 ? (
           <UsageRow
             icon={ClockIcon}
             label={gt("Limits")}
@@ -273,6 +284,9 @@ export function ThreadDetailsUsage({
             }
           />
         ) : null}
+        {quotas.map(({ key, accountLabel, window }) => (
+          <LimitRow key={key} window={window} now={now} accountLabel={accountLabel} />
+        ))}
       </div>
     </ThreadDetailsSection>
   );
@@ -396,15 +410,18 @@ function cacheHitPercent(usage: ContextWindowSnapshot | null): number | null {
 function LimitRow({
   window,
   now,
+  accountLabel,
 }: {
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
+  readonly accountLabel?: string;
 }) {
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = remainingPercent(window);
   const pace = paceOf(window, now);
+  const timeLeft = paceRemainingPercent(window, now);
   const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
   return (
     <UsageRow
@@ -417,6 +434,12 @@ function LimitRow({
           <span className="text-foreground">
             {gt("{label}: {left}% left", { label: window.label, left })}
           </span>
+          {accountLabel ? <span className="text-muted-foreground">{accountLabel}</span> : null}
+          {pace && timeLeft !== null ? (
+            <span className="text-muted-foreground">
+              {m(PACE_LABEL[pace])} · {gt("{timeLeft}% of the window left", { timeLeft })}
+            </span>
+          ) : null}
           {window.resetsAt && resetsAt > now ? (
             <span className="text-muted-foreground">
               {gt("Resets in {duration} · {time}", {
@@ -425,7 +448,6 @@ function LimitRow({
               })}
             </span>
           ) : null}
-          {pace ? <span className="text-muted-foreground">{m(PACE_LABEL[pace])}</span> : null}
         </>
       }
     />

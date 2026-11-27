@@ -25,7 +25,7 @@ const toggleVariants = cva(
         default: "border-transparent",
         pill: "border-transparent rounded-full px-3 font-normal text-muted-foreground data-pressed:text-foreground",
         ghost:
-          "border-transparent text-foreground shadow-none [:disabled,:active,[data-pressed]]:shadow-none before:shadow-none data-pressed:bg-accent data-pressed:text-accent-foreground disabled:opacity-100 disabled:text-muted-foreground disabled:[&_svg]:opacity-100",
+          "border-transparent text-foreground shadow-none [:disabled,:active,[data-pressed]]:shadow-none before:shadow-none data-pressed:bg-(--contrast-accent) data-pressed:text-accent-foreground disabled:opacity-100 disabled:text-muted-foreground disabled:[&_svg]:opacity-100",
         // Layout toggles whose pressed state means a panel is open, so it reads clearly at a glance.
         panel:
           "border-transparent text-muted-foreground shadow-none [:disabled,:active,[data-pressed]]:shadow-none before:shadow-none hover:text-foreground data-pressed:bg-foreground/12 data-pressed:text-foreground data-pressed:[&_svg]:opacity-100 disabled:opacity-100 disabled:text-muted-foreground/60",
