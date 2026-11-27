@@ -196,6 +196,7 @@ export function ThreadDetailsUsage({
                   icon={CalendarIcon}
                   label={window.label}
                   left={window.remainingPercent}
+                  tick={window.paceRemainingPercent}
                   tooltip={
                     <>
                       <span className="text-foreground">
@@ -429,6 +430,7 @@ function LimitRow({
       label={window.label}
       left={left}
       warn={pace === "ahead"}
+      tick={timeLeft}
       tooltip={
         <>
           <span className="text-foreground">
@@ -539,6 +541,7 @@ function UsageRow({
   muted = false,
   toneless = false,
   warn = false,
+  tick = null,
   className,
 }: {
   readonly icon: LucideIcon;
@@ -552,6 +555,7 @@ function UsageRow({
   readonly toneless?: boolean;
   /** Warns before the threshold, such as a window being spent faster than it resets. */
   readonly warn?: boolean;
+  readonly tick?: number | null;
   readonly className?: string | undefined;
 }) {
   const tone =
@@ -589,6 +593,13 @@ function UsageRow({
                         : "bg-foreground/80",
                 )}
                 style={{ width: `max(${left}%, 6px)` }}
+              />
+            ) : null}
+            {tick !== null ? (
+              <span
+                aria-hidden
+                className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
+                style={{ left: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
               />
             ) : null}
           </span>
