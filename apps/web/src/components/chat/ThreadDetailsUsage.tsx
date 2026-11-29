@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthDiagnosticsReadScope,
+  AuthProvidersManageScope,
   type EnvironmentId,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Subagent,
@@ -20,6 +21,7 @@ import {
   remainingPercent,
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { Link } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import { AsyncResult } from "effect/reactivity";
 import {
@@ -31,7 +33,7 @@ import {
   ZapIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -41,11 +43,13 @@ import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
-import { readEnvironmentScope } from "../../state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "../usage/usageProviders";
+import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
@@ -67,6 +71,7 @@ export interface ThreadDetailsUsageInput {
   readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots;
   readonly contextWindow: ContextWindowSnapshot | null;
+  readonly showContextRow?: boolean;
   readonly environmentId: EnvironmentId;
   readonly providerThreadId: OrchestrationV2ProviderTurn["providerThreadId"] | null;
   readonly providerTurns: readonly OrchestrationV2ProviderTurn[];
@@ -76,15 +81,17 @@ export interface ThreadDetailsUsageInput {
 
 // The server caches Claude's account probe for five minutes, so polling faster only rereads it.
 const LIMITS_REFRESH_MS = 60_000;
+export type UsageTone = "error" | "warning" | null;
 
 /** The selected instance's own limits and spend, plus the thread's context and prompt cache use. */
 export function ThreadDetailsUsage({
+  environmentId,
   providerInstanceId,
   model,
   providers,
   sources,
   contextWindow,
-  environmentId,
+  showContextRow = true,
   providerThreadId,
   providerTurns,
   subagents,
@@ -122,6 +129,7 @@ export function ThreadDetailsUsage({
     const timer = window.setInterval(refreshIfStale, LIMITS_REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [environmentId, providerInstanceId, checkedAt, refreshProviders]);
+  const needsUsageAccess = limits?.needsUsageAccess === true;
   const notice = limits ? limitsNotice(limits, m) : null;
   const cacheHit = cacheHitPercent(contextWindow);
   const turnUsage = latestTurnUsages(providerTurns, providerThreadId);
@@ -139,6 +147,7 @@ export function ThreadDetailsUsage({
   const driver = provider?.driver;
   // The cost scan reads local transcripts, so only sessions allowed to read diagnostics ask for it.
   const showCost =
+    !needsUsageAccess &&
     driver !== undefined &&
     usageKindOf(driver) !== null &&
     readEnvironmentScope(environmentId, AuthDiagnosticsReadScope);
@@ -174,16 +183,22 @@ export function ThreadDetailsUsage({
       }
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
-        {notice && quotas.length === 0 ? (
+        {needsUsageAccess && providerInstanceId !== null ? (
+          <UsageAccessRow
+            environmentId={environmentId}
+            instanceId={providerInstanceId}
+            providers={providers}
+          />
+        ) : notice && quotas.length === 0 ? (
           <UsageRow
             icon={ClockIcon}
             label={gt("Limits")}
-            left={null}
+            fill={null}
             value={gt("Unavailable")}
             tooltip={<span className="text-foreground">{notice}</span>}
           />
         ) : null}
-        {limits && !notice
+        {limits && !notice && !needsUsageAccess
           ? limits.windows.map((window) => <LimitRow key={window.id} window={window} now={now} />)
           : null}
         {resolved?.kind === "pool"
@@ -195,8 +210,9 @@ export function ThreadDetailsUsage({
                   key={window.id}
                   icon={CalendarIcon}
                   label={window.label}
-                  left={window.remainingPercent}
+                  fill={window.remainingPercent}
                   tick={window.paceRemainingPercent}
+                  opensUsage
                   tooltip={
                     <>
                       <span className="text-foreground">
@@ -222,14 +238,14 @@ export function ThreadDetailsUsage({
               );
             })
           : null}
-        {contextWindow ? (
+        {showContextRow && contextWindow ? (
           <ContextRow usage={contextWindow} growth={growth} spaced={limits !== undefined} />
         ) : null}
         {cacheHit !== null ? (
           <UsageRow
             icon={ZapIcon}
             label={gt("Cache")}
-            left={cacheHit}
+            fill={cacheHit}
             muted
             toneless
             tooltip={
@@ -276,7 +292,7 @@ export function ThreadDetailsUsage({
           <UsageRow
             icon={BotIcon}
             label={gt("Agents")}
-            left={null}
+            fill={null}
             value={gt("{count} running", { count: activeAgents })}
             tooltip={
               <span className="text-foreground">
@@ -295,6 +311,54 @@ export function ThreadDetailsUsage({
 
 function usageKindOf(driver: ProviderDriverKind) {
   return PROVIDER_ORDER.find((kind) => PROVIDER_PRESENTATION[kind].driverKind === driver) ?? null;
+}
+
+/** Limits that need T3 to read the agent's sign-in, which the user has not allowed yet. */
+function UsageAccessRow({
+  environmentId,
+  instanceId,
+  providers,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId;
+  readonly providers: readonly ServerProvider[];
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const canAnswer = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const provider = providers.find((entry) => entry.instanceId === instanceId);
+  if (provider === undefined) return null;
+  return (
+    <>
+      <div className="col-span-3 grid h-6 grid-cols-subgrid items-center px-2.5">
+        <span className="text-muted-foreground">
+          {gt("Limits", { $context: "usage limits row label" })}
+        </span>
+        <span className="col-span-2 text-end">
+          {canAnswer ? (
+            <Button size="micro" variant="outline" onClick={() => setOpen(true)}>
+              {gt("Set up", { $context: "allow reading an agent's usage limits" })}
+            </Button>
+          ) : (
+            <span className="text-muted-foreground">{gt("Unavailable")}</span>
+          )}
+        </span>
+      </div>
+      {open ? (
+        <UsageAccessDialog
+          prompts={[
+            {
+              environmentId,
+              environmentLabel: "",
+              instanceId,
+              driver: provider.driver,
+            },
+          ]}
+          onOpenChange={setOpen}
+        />
+      ) : null}
+    </>
+  );
 }
 
 /** The two newest reports on the active provider thread, so growth never spans a provider switch. */
@@ -379,7 +443,7 @@ function TodayCostRow({
     <UsageRow
       icon={CoinsIcon}
       label={gt("Today")}
-      left={null}
+      fill={null}
       className="mt-2"
       value={`≈ ${formatUsd(cost)}`}
       tooltip={
@@ -428,9 +492,10 @@ function LimitRow({
     <UsageRow
       icon={window.kind === "session" ? ClockIcon : CalendarIcon}
       label={window.label}
-      left={left}
+      fill={left}
       warn={pace === "ahead"}
       tick={timeLeft}
+      opensUsage
       tooltip={
         <>
           <span className="text-foreground">
@@ -492,7 +557,7 @@ function ContextRow({
     <UsageRow
       icon={GaugeIcon}
       label={gt("Context", { $context: "context window row label" })}
-      left={left}
+      fill={left}
       muted
       className={cn(spaced && "mt-2")}
       tooltip={
@@ -532,10 +597,10 @@ function ContextRow({
 }
 
 /** One label, hairline, and value row; the whole row opens the details tooltip. */
-function UsageRow({
+export function UsageRow({
   icon: Icon,
   label,
-  left,
+  fill: left,
   tooltip,
   value,
   muted = false,
@@ -543,10 +608,14 @@ function UsageRow({
   warn = false,
   tick = null,
   className,
+  tone: toneOverride,
+  opensUsage = false,
 }: {
-  readonly icon: LucideIcon;
+  readonly icon?: LucideIcon;
   readonly label: string;
-  readonly left: number | null;
+  readonly fill: number | null;
+  readonly tone?: UsageTone;
+  readonly opensUsage?: boolean;
   readonly tooltip: ReactNode;
   /** Replaces the percentage when there is none. */
   readonly value?: string | undefined;
@@ -558,24 +627,37 @@ function UsageRow({
   readonly tick?: number | null;
   readonly className?: string | undefined;
 }) {
+  const gt = useGT();
   const tone =
-    left === null || toneless ? null : left <= 10 ? "error" : left <= 30 || warn ? "warning" : null;
+    toneOverride === undefined
+      ? left === null || toneless
+        ? null
+        : left <= 10
+          ? "error"
+          : left <= 30 || warn
+            ? "warning"
+            : null
+      : toneOverride;
+  const rowProps = {
+    "aria-label": gt("{label}: {value}", {
+      label,
+      value: value ?? gt("{left}% left", { left: left ?? 0 }),
+    }),
+    className: cn(
+      "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
+      opensUsage ? "group cursor-pointer" : "cursor-default",
+      className,
+    ),
+  };
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <div
-            tabIndex={0}
-            aria-label={`${label}: ${value ?? `${left}% left`}`}
-            className={cn(
-              "col-span-3 grid h-6 cursor-default grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
-              className,
-            )}
-          />
+          opensUsage ? <Link to="/usage" {...rowProps} /> : <div tabIndex={0} {...rowProps} />
         }
       >
-        <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-          <Icon className="size-3.5 shrink-0" aria-hidden />
+        <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground group-hover:text-foreground">
+          {Icon ? <Icon className="size-3.5 shrink-0" aria-hidden /> : null}
           <span className="max-w-28 truncate">{label}</span>
         </span>
         {left !== null ? (

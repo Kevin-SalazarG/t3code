@@ -20,15 +20,12 @@ import {
 import { observeResize } from "../../lib/observeResize";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 
-const THREAD_DETAILS_FOOTER_GAP = 8;
-
 export function ThreadDetailsCard({
   threadRef,
   anchor,
   handle,
   contentKey,
   onContextMenu,
-  footer,
   children,
 }: {
   threadRef: ScopedThreadRef;
@@ -37,8 +34,6 @@ export function ThreadDetailsCard({
   /** Changes when the set of rendered items changes, so cached heights are measured again. */
   contentKey: string;
   onContextMenu?: MouseEventHandler<HTMLDivElement>;
-  /** A second card below the main one; it never scrolls and counts toward the measured height. */
-  footer?: ReactNode;
   children: (density: "full" | "compact" | "essential") => ReactNode;
 }) {
   const gt = useGT();
@@ -75,7 +70,6 @@ export function ThreadDetailsCard({
       useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", false);
   }, [mode, popoverOpen, threadRef]);
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
-  const [footerElement, setFooterElement] = useState<HTMLDivElement | null>(null);
   const { environmentId, threadId } = threadRef;
   // Re-measures when the density or measurement key changes, so each density's
   // height is measured once it renders.
@@ -85,14 +79,11 @@ export function ThreadDetailsCard({
     if (!element || density === "essential") return;
     const measure = () => {
       const frame = element.closest<HTMLElement>("[data-thread-details-card]");
-      const footerHeight = footerElement?.offsetHeight
-        ? footerElement.offsetHeight + THREAD_DETAILS_FOOTER_GAP
-        : 0;
-      const next =
-        element.offsetHeight + (frame ? frame.offsetHeight - frame.clientHeight : 0) + footerHeight;
-      // Scrollable sections do not count toward density, so their controls remain visible.
+      const next = element.offsetHeight + (frame ? frame.offsetHeight - frame.clientHeight : 0);
+      // PR and issue lists, servers, repositories, tasks, lineage, side chats and automations scroll as they grow.
+      // Counting them toward density would hide the section and workspace controls when the user asks to see more.
       const lists = element.querySelectorAll<HTMLElement>(
-        "[data-thread-relationships-panel], [data-thread-side-chats-panel], [data-thread-details-pr-list], [data-thread-details-issue-list], [data-thread-automations-panel], [data-thread-details-server-overflow], [data-thread-details-repository-overflow]",
+        "[data-thread-relationships-panel], [data-thread-side-chats-panel], [data-thread-details-pr-list], [data-thread-details-issue-list], [data-thread-automations-panel], [data-thread-details-server-overflow], [data-thread-details-repository-overflow], [data-thread-details-task-list]",
       );
       const fittingHeight =
         next - Array.from(lists).reduce((sum, list) => sum + list.offsetHeight, 0);
@@ -113,15 +104,9 @@ export function ThreadDetailsCard({
       }
     };
     measure();
-    const stopContent = observeResize(element, measure);
-    const stopFooter = footerElement ? observeResize(footerElement, measure) : undefined;
-    return () => {
-      stopContent();
-      stopFooter?.();
-    };
+    return observeResize(element, measure);
   }, [
     contentElement,
-    footerElement,
     density,
     measurementKey,
     cardWidth,
@@ -129,16 +114,14 @@ export function ThreadDetailsCard({
     environmentId,
     threadId,
   ]);
-  const main = (
+  const card = (
     <div
       className={cn(
         "dropdown-glass isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
-        footer ? "min-h-0" : null,
-        !footer &&
-          mode === "popover" &&
+        mode === "popover" &&
           "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
       )}
-      style={placement && !footer ? { maxHeight: height } : undefined}
+      style={placement ? { maxHeight: height } : undefined}
       onContextMenu={onContextMenu}
       data-thread-details-card
     >
@@ -147,32 +130,22 @@ export function ThreadDetailsCard({
       </ScrollArea>
     </div>
   );
-  const card = footer ? (
-    <div
-      className={cn(
-        "flex max-h-full flex-col",
-        mode === "popover" &&
-          "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
-      )}
-      style={{ gap: THREAD_DETAILS_FOOTER_GAP, ...(placement ? { maxHeight: height } : {}) }}
-    >
-      {main}
-      <div
-        ref={setFooterElement}
-        className="dropdown-glass isolate shrink-0 overflow-hidden rounded-2xl empty:hidden"
-        data-thread-details-footer
-      >
-        {footer}
-      </div>
-    </div>
-  ) : (
-    main
-  );
   return (
     <Popover
       handle={handle}
       open={mode === "popover" && popoverOpen}
       onOpenChange={(open, details) => {
+        // Escape during a block drag cancels the drag, which listens on the document.
+        if (
+          !open &&
+          details.reason === "escape-key" &&
+          details.event.target instanceof Element &&
+          details.event.target.closest("[aria-roledescription='sortable'][aria-pressed='true']")
+        ) {
+          details.cancel();
+          details.allowPropagation();
+          return;
+        }
         const target =
           details.reason === "focus-out"
             ? (details.event as FocusEvent).relatedTarget
