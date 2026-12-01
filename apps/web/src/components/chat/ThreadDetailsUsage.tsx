@@ -33,7 +33,7 @@ import {
   ZapIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -100,6 +100,7 @@ export function ThreadDetailsUsage({
   const m = useMessages();
   const gt = useGT();
   const cardRef = useRef<HTMLElement | null>(null);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
   const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
@@ -195,6 +196,7 @@ export function ThreadDetailsUsage({
             label={gt("Limits")}
             fill={null}
             value={gt("Unavailable")}
+            description={[notice]}
             tooltip={<span className="text-foreground">{notice}</span>}
           />
         ) : null}
@@ -205,6 +207,32 @@ export function ThreadDetailsUsage({
           ? resolved.windows.map((window) => {
               const next = nextPoolReset(window, now);
               const sources = poolSources(window);
+              const sourceLabels = [
+                ...sources.hubs,
+                ...(sources.signedIn ? [gt("Signed-in accounts")] : []),
+              ];
+              const resetsAt = next?.member.window.resetsAt;
+              const reset =
+                next && resetsAt
+                  ? {
+                      duration: formatDuration(next.at - now, m),
+                      time: formatUpcomingTimestamp(resetsAt, timestampFormat, now, undefined, m),
+                    }
+                  : null;
+              const details = [
+                window.pace ? m(PACE_LABEL[window.pace]) : null,
+                next && reset
+                  ? window.members.length > 1
+                    ? gt("+{percent}% in {duration} · {time}", {
+                        percent: next.restoresPercent,
+                        ...reset,
+                      })
+                    : gt("Resets in {duration} · {time}", reset)
+                  : null,
+                sourceLabels.length > 0
+                  ? gt("From {sources}", { sources: sourceLabels.join(", ") })
+                  : null,
+              ].filter((detail) => detail !== null);
               return (
                 <UsageRow
                   key={window.id}
@@ -212,6 +240,7 @@ export function ThreadDetailsUsage({
                   label={window.label}
                   fill={window.remainingPercent}
                   tick={window.paceRemainingPercent}
+                  description={details}
                   opensUsage
                   tooltip={
                     <>
@@ -222,16 +251,11 @@ export function ThreadDetailsUsage({
                           count: window.members.length,
                         })}
                       </span>
-                      {next ? (
-                        <span className="text-muted-foreground">
-                          {gt("Resets in {duration}", {
-                            duration: formatDuration(next.at - now, m),
-                          })}
+                      {details.map((detail) => (
+                        <span key={detail} className="text-muted-foreground">
+                          {detail}
                         </span>
-                      ) : null}
-                      {sources.hubs.length ? (
-                        <span className="text-muted-foreground">{sources.hubs.join(", ")}</span>
-                      ) : null}
+                      ))}
                     </>
                   }
                 />
@@ -488,6 +512,18 @@ function LimitRow({
   const pace = paceOf(window, now);
   const timeLeft = paceRemainingPercent(window, now);
   const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
+  const details = [
+    accountLabel || null,
+    pace && timeLeft !== null
+      ? `${m(PACE_LABEL[pace])} · ${gt("{timeLeft}% of the window left", { timeLeft })}`
+      : null,
+    window.resetsAt && resetsAt > now
+      ? gt("Resets in {duration} · {time}", {
+          duration: formatDuration(resetsAt - now, m),
+          time: formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m),
+        })
+      : null,
+  ].filter((detail) => detail !== null);
   return (
     <UsageRow
       icon={window.kind === "session" ? ClockIcon : CalendarIcon}
@@ -495,26 +531,20 @@ function LimitRow({
       fill={left}
       warn={pace === "ahead"}
       tick={timeLeft}
+      value={`${left}%`}
+      ariaValue={gt("{left}% left", { left })}
+      description={details}
       opensUsage
       tooltip={
         <>
           <span className="text-foreground">
             {gt("{label}: {left}% left", { label: window.label, left })}
           </span>
-          {accountLabel ? <span className="text-muted-foreground">{accountLabel}</span> : null}
-          {pace && timeLeft !== null ? (
-            <span className="text-muted-foreground">
-              {m(PACE_LABEL[pace])} · {gt("{timeLeft}% of the window left", { timeLeft })}
+          {details.map((detail) => (
+            <span key={detail} className="text-muted-foreground">
+              {detail}
             </span>
-          ) : null}
-          {window.resetsAt && resetsAt > now ? (
-            <span className="text-muted-foreground">
-              {gt("Resets in {duration} · {time}", {
-                duration: formatDuration(resetsAt - now, m),
-                time: formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m),
-              })}
-            </span>
-          ) : null}
+          ))}
         </>
       }
     />
@@ -601,6 +631,8 @@ export function UsageRow({
   icon: Icon,
   label,
   fill: left,
+  ariaValue,
+  description = [],
   tooltip,
   value,
   muted = false,
@@ -615,6 +647,8 @@ export function UsageRow({
   readonly label: string;
   readonly fill: number | null;
   readonly tone?: UsageTone;
+  readonly ariaValue?: string;
+  readonly description?: readonly string[];
   readonly opensUsage?: boolean;
   readonly tooltip: ReactNode;
   /** Replaces the percentage when there is none. */
@@ -638,11 +672,13 @@ export function UsageRow({
             ? "warning"
             : null
       : toneOverride;
+  const descriptionId = useId();
   const rowProps = {
     "aria-label": gt("{label}: {value}", {
       label,
-      value: value ?? gt("{left}% left", { left: left ?? 0 }),
+      value: ariaValue ?? value ?? gt("{left}% left", { left: left ?? 0 }),
     }),
+    "aria-describedby": description.length > 0 ? descriptionId : undefined,
     className: cn(
       "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
       opensUsage ? "group cursor-pointer" : "cursor-default",
@@ -702,6 +738,11 @@ export function UsageRow({
         >
           {value ?? `${left}%`}
         </span>
+        {description.length > 0 ? (
+          <span id={descriptionId} hidden>
+            {description.join(". ")}
+          </span>
+        ) : null}
       </TooltipTrigger>
       {/* Rows sit 8px inside the card; clear its edge instead of overlapping it. */}
       <TooltipPopup side="left" sideOffset={16}>
