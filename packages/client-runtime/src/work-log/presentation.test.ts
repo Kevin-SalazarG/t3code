@@ -466,7 +466,7 @@ describe("summarizeToolGroup approvals", () => {
   };
 
   it("does not count the approval for a step as a tool of its own", () => {
-    expect(summarizeToolGroup([command, approval]).summary).toBe("Ran 1 command");
+    expect(summarizeToolGroup([command, approval]).summary).toBe("Ran 1 command (pwd)");
     expect(toolGroupSummaryKind([command, approval])).toBe("command");
   });
 
