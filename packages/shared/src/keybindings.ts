@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 
 export {
+  duplicateSymbolLetterKey,
   EVENT_CODE_SHORTCUT_KEYS,
   isMacPlatform,
   matchesKeybindingShortcut,
@@ -113,6 +114,11 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
     key: "mod+alt+enter",
     command: "composer.sendAndNewThread",
     when: "composerFocus && !draftThreadRoute",
+  },
+  {
+    key: "mod+enter",
+    command: "composer.sendAndNextThread",
+    when: "composerFocus && !draftThreadRoute && !turnRunning",
   },
   { key: "mod+n", command: "chat.new", when: "!terminalFocus" },
   { key: "mod+shift+o", command: "chat.new", when: "!terminalFocus" },

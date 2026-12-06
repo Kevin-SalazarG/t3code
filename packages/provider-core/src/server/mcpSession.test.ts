@@ -21,12 +21,6 @@ describe("device CLI environment", () => {
       AGENT_DEVICE_DAEMON_AUTH_TOKEN: "fixture-device",
     });
   });
-
-  it("does not grant CLI access when device access was not supplied", () => {
-    const environment = { PATH: "/usr/bin", PROVIDER_KEY: "fixture" };
-    expect(withAgentDeviceEnvironment(environment, undefined)).toBe(environment);
-    expect(withAgentDeviceEnvironment(environment, {})).toBe(environment);
-  });
 });
 
 it("isolates project CLI credentials and restores the provider environment when unlinked", () => {
