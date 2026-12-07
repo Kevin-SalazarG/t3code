@@ -39,6 +39,7 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -99,6 +100,7 @@ export function ThreadDetailsUsage({
 }: ThreadDetailsUsageInput) {
   const m = useMessages();
   const gt = useGT();
+  const formattingLocale = useFormattingLocale();
   const cardRef = useRef<HTMLElement | null>(null);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const nowMinute = useNowMinute();
@@ -276,11 +278,12 @@ export function ThreadDetailsUsage({
                 ) : null}
                 {turnUsage.latest?.outputTokens !== undefined ? (
                   <span className="text-muted-foreground">
-                    {gt`Last turn: ${{ output: formatContextWindowTokens(turnUsage.latest.outputTokens) }} output tokens`}
+                    {gt`Last turn: ${{ output: formatContextWindowTokens(turnUsage.latest.outputTokens, formattingLocale) }} output tokens`}
                     {turnUsage.latest.reasoningOutputTokens
                       ? gt`, ${{
                           reasoning: formatContextWindowTokens(
                             turnUsage.latest.reasoningOutputTokens,
+                            formattingLocale,
                           ),
                         }} reasoning tokens`
                       : null}
@@ -563,7 +566,8 @@ function ContextRow({
     maxTokens !== null && usage.usedPercentage !== null
       ? Math.round(100 - Math.max(0, Math.min(100, usage.usedPercentage)))
       : null;
-  const used = formatContextWindowTokens(usage.usedTokens);
+  const formattingLocale = useFormattingLocale();
+  const used = formatContextWindowTokens(usage.usedTokens, formattingLocale);
   return (
     <UsageRow
       icon={GaugeIcon}
@@ -578,7 +582,7 @@ function ContextRow({
           ) : null}
           <span className={left !== null ? "text-muted-foreground" : "text-foreground"}>
             {maxTokens !== null
-              ? gt`${{ used }} of ${{ max: formatContextWindowTokens(maxTokens) }} tokens used`
+              ? gt`${{ used }} of ${{ max: formatContextWindowTokens(maxTokens, formattingLocale) }} tokens used`
               : gt`${{ used }} tokens used`}
           </span>
           {usage.autoCompactThreshold != null && usage.autoCompactThreshold > 0 ? (
@@ -589,8 +593,8 @@ function ContextRow({
           {growth !== null && growth !== 0 ? (
             <span className="text-muted-foreground">
               {growth > 0
-                ? gt`Grew ${{ tokens: formatContextWindowTokens(Math.abs(growth)) }} since the previous turn`
-                : gt`Shrank ${{ tokens: formatContextWindowTokens(Math.abs(growth)) }} since the previous turn`}
+                ? gt`Grew ${{ tokens: formatContextWindowTokens(Math.abs(growth), formattingLocale) }} since the previous turn`
+                : gt`Shrank ${{ tokens: formatContextWindowTokens(Math.abs(growth), formattingLocale) }} since the previous turn`}
             </span>
           ) : null}
         </>
