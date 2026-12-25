@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { UsersRoundIcon } from "lucide-react";
 import { useEffect } from "react";
 
@@ -11,6 +11,15 @@ import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { Button } from "../ui/button";
 
 /** Shown only for projects with Garrs enabled; toggles the Garrs tab of the right panel. */
+function toggleGarrs(ref: ReturnType<typeof scopeThreadRef>) {
+  const panel = useRightPanelStore.getState();
+  if (selectActiveRightPanel(panel.byThreadKey, ref) === "garrs") {
+    panel.closeSurface(ref, "garrs");
+  } else {
+    panel.open(ref, "garrs");
+  }
+}
+
 export function GarrsHeaderButton({
   environmentId,
   projectId,
@@ -31,8 +40,7 @@ export function GarrsHeaderButton({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Register the keyboard and palette actions while this project's header is active.
   useEffect(() => {
     if (!enabled) return;
-    const toggle = () =>
-      useRightPanelStore.getState().toggle(scopeThreadRef(environmentId, threadId), "garrs");
+    const toggle = () => toggleGarrs(scopeThreadRef(environmentId, threadId));
     const unregisterCommand = registerCommands(
       {
         "garrs.toggle": (event) => {
@@ -57,7 +65,7 @@ export function GarrsHeaderButton({
       aria-label={active ? "Hide the Garrs team" : "Show the Garrs team"}
       aria-pressed={active}
       data-pressed={active || undefined}
-      onClick={() => useRightPanelStore.getState().toggle(threadRef, "garrs")}
+      onClick={() => toggleGarrs(threadRef)}
     >
       <UsersRoundIcon />
       <span className="max-sm:sr-only">Garrs</span>

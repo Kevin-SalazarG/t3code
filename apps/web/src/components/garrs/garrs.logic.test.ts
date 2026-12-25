@@ -2,7 +2,7 @@ import type {
   GarrsConversationUsageRow,
   GarrsModelDecision,
   GarrsUsageRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,6 +1,7 @@
-import type { GarrsBootstrapDecision } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
+import type { GarrsBootstrapDecision } from "@t3tools/contracts/garrs";
 
-import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { Badge } from "../ui/badge";
 import { GarrsDecisionDetails } from "./GarrsDecisionDetails";
 import { humanize } from "./garrs.logic";
@@ -10,6 +11,7 @@ export function GarrsBootstrapHistory({
 }: {
   readonly decisions: ReadonlyArray<GarrsBootstrapDecision>;
 }) {
+  const messages = useMessages();
   if (decisions.length === 0) return null;
   return (
     <details className="space-y-2 text-xs">
@@ -25,7 +27,7 @@ export function GarrsBootstrapHistory({
                 {humanize(entry.status)}
               </Badge>
               <span className="text-muted-foreground">
-                {formatRelativeTimeLabel(entry.observedAt)}
+                {formatRelativeTimeLabel(entry.observedAt, messages)}
               </span>
             </div>
             <p>

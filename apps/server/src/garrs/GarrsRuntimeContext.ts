@@ -1,4 +1,4 @@
-import { GarrsError, type GarrsPreparationCheck } from "@t3tools/contracts";
+import { GarrsError, type GarrsPreparationCheck } from "@t3tools/contracts/garrs";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { currentAttempt, isWorkTerminal } from "./GarrsDomain.ts";

@@ -1,4 +1,4 @@
-import { ProjectIntegrationsError } from "@t3tools/contracts";
+import { ProjectIntegrationsError } from "@t3tools/contracts/projectIntegrations";
 import { gitHubHeaderKeys } from "@t3tools/shared/projectGitHubEnvironment";
 import * as Effect from "effect/Effect";
 import type * as ProcessRunner from "../processRunner.ts";

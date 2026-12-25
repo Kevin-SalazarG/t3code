@@ -1,4 +1,4 @@
-import type { GarrsRuleSnapshot, GarrsWorkspaceState } from "@t3tools/contracts";
+import type { GarrsRuleSnapshot, GarrsWorkspaceState } from "@t3tools/contracts/garrs";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

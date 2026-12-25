@@ -1,8 +1,8 @@
 import { PreparationEvidence, VerificationEvidence } from "./GarrsEvidence";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   GarrsAgentId,
   GarrsAgentStatus,
   GarrsArtifact,
@@ -15,11 +15,9 @@ import type {
   GarrsTask,
   GarrsWorkItemId,
   GarrsWorkItemSummary,
-  ModelSelection,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ChevronLeftIcon,

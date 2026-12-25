@@ -1,13 +1,9 @@
-import {
-  isRuntimeModeAbove,
-  managedRuntimeModeCeilingMessage,
-  ModelSelection,
-  OrchestrationV2AppThread,
-  ProjectId,
-  ProviderInstanceId,
-  RuntimeMode,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { managedRuntimeModeCeilingMessage } from "@t3tools/contracts/managedPolicy";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { isRuntimeModeAbove, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -26,6 +22,7 @@ import { garrsDriverRejection } from "../garrs/GarrsDomain.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
@@ -85,7 +82,8 @@ export interface RuntimePolicyV2Shape {
   readonly resolve: (input: {
     readonly thread: OrchestrationV2AppThread;
     readonly modelSelection: ModelSelection;
-  }) => Effect.Effect<ProviderAdapter.ProviderAdapterV2RuntimePolicy, RuntimePolicyV2Error>;
+    readonly includeWorkspace?: boolean;
+  }) => Effect.Effect<ProviderAdapter.ProviderAdapterRuntimePolicy, RuntimePolicyV2Error>;
 }
 
 export class RuntimePolicyV2 extends Context.Service<RuntimePolicyV2, RuntimePolicyV2Shape>()(
@@ -148,14 +146,17 @@ export const layerFromProjectStore: Layer.Layer<
   | ProviderInstanceRegistry.ProviderInstanceRegistry
   | ServerSettings.ServerSettingsService
   | WorkspaceFolders.WorkspaceFolders
+  | AgentSourceControlEnvironment.AgentSourceControlEnvironment
 > = Layer.effect(
   RuntimePolicyV2,
   Effect.gen(function* () {
     const projects = yield* ProjectStore.ProjectStoreV2;
+    const agentEnvironment = yield* AgentSourceControlEnvironment.AgentSourceControlEnvironment;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
-    const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const { managedPolicy } = serverSettings;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     // Optional so hosts without Garrs (tests, tools) keep the plain policy.
     const garrs = yield* Effect.serviceOption(GarrsStore.GarrsStore);
@@ -420,8 +421,16 @@ export const layerFromProjectStore: Layer.Layer<
                     }),
                 ),
               );
+        const policy = {
+          runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
+          interactionMode: input.thread.interactionMode,
+          cwd,
+          ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+        };
+        if (input.includeWorkspace === false)
+          return ProviderAdapter.ProviderAdapterRuntimePolicy.make(policy);
         // The turn can still run in its own cwd, as a single-folder thread does.
-        const workspace = yield* workspaceFolders
+        const readWorkspace = workspaceFolders
           .forThread({
             projectId: input.thread.projectId,
             worktreePath: input.thread.worktreePath,
@@ -433,11 +442,23 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
-        return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-          runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
-          interactionMode: input.thread.interactionMode,
-          cwd,
-          ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+        // A GitHub token set on the provider instance itself names who that agent is.
+        const readEnvironment = serverSettings.getSettings.pipe(
+          Effect.map((settings) =>
+            (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).some(
+              (variable) => variable.name === "GH_TOKEN" || variable.name === "GITHUB_TOKEN",
+            ),
+          ),
+          Effect.orElseSucceed(() => false),
+          Effect.flatMap((instanceSetsToken) =>
+            instanceSetsToken ? Effect.succeed({}) : agentEnvironment.forCheckout(cwd),
+          ),
+        );
+        const [workspace, environment] = yield* Effect.all([readWorkspace, readEnvironment], {
+          concurrency: 2,
+        });
+        return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+          ...policy,
           // Garrs members get their role brief, and read-only roles the adapter's sandbox.
           ...(instructions === undefined ? {} : { instructions }),
           ...(member === null ? {} : { garrs: true }),
@@ -457,6 +478,7 @@ export const layerFromProjectStore: Layer.Layer<
               }
             : {}),
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
+          ...(Object.keys(environment).length === 0 ? {} : { environment }),
         });
       }),
     });
@@ -474,7 +496,7 @@ export function layerWithOverride(
         resolve: (input) =>
           base.resolve(input).pipe(
             Effect.map((policy) =>
-              ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+              ProviderAdapter.ProviderAdapterRuntimePolicy.make({
                 ...policy,
                 ...(override.cwd === undefined ? {} : { cwd: override.cwd }),
                 ...(override.approvalPolicy === undefined

@@ -1,4 +1,5 @@
-import type { GarrsModelDecision, ModelSelection } from "@t3tools/contracts";
+import type { GarrsModelDecision } from "@t3tools/contracts/garrs";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 
 import { effectiveModelLabel, humanize } from "./garrs.logic";
 

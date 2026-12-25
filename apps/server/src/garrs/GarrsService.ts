@@ -1,6 +1,12 @@
 import { applyRunEnded, applyRunStarted } from "./GarrsAttempts.ts";
 import {
   CommandId,
+  MessageId,
+  type ProjectId,
+  type RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   GarrsAgentStatus,
   GarrsAttemptId,
   GarrsArtifactId,
@@ -47,12 +53,8 @@ import {
   type GarrsWorkItemDetail,
   GarrsWorkItemId,
   GarrsWorkItemSummary,
-  MessageId,
-  type ModelSelection,
-  type ProjectId,
-  type RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

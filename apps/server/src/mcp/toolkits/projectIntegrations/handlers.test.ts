@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId, type ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -91,7 +92,7 @@ it.effect.each(["get", "branches", "outside-thread"] as const)(
         return;
       }
       expect(readProjects).toEqual([Testkit.liveThreadShell(threadId).projectId]);
-      if (result._tag === "Failure") return yield* result.failure;
+      if (result._tag === "Failure") return yield* Effect.fail(result.failure);
       const json = JSON.stringify(result.success.at(-1)?.result);
       expect(json).not.toContain("private-token");
       expect(json).not.toContain("accessToken");

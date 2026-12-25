@@ -1,4 +1,5 @@
-import type { OrchestrationV2ThreadProjection, ThreadId } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { isAttemptActive, type WorkAggregate } from "./GarrsDomain.ts";

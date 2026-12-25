@@ -4,16 +4,14 @@ import { expect, it } from "@effect/vitest";
 import {
   ProjectId,
   ThreadId,
-  ProjectIntegrationsError,
   EventId,
   RunId,
   NodeId,
   MessageId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  OrchestrationV2AppThread,
-  OrchestrationV2Run,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProjectIntegrationsError } from "@t3tools/contracts/projectIntegrations";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { OrchestrationV2AppThread, OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";

@@ -4,12 +4,8 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  CommandId,
-  type EnvironmentId,
-  type GarrsControlAction,
-  type GarrsWorkItemId,
-} from "@t3tools/contracts";
+import { CommandId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type GarrsControlAction, type GarrsWorkItemId } from "@t3tools/contracts/garrs";
 import { useState } from "react";
 
 import { randomUUID } from "~/lib/utils";

@@ -1,6 +1,6 @@
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as Context from "effect/Context";
-import { ProjectIntegrationsError } from "@t3tools/contracts";
+import { ProjectIntegrationsError } from "@t3tools/contracts/projectIntegrations";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";

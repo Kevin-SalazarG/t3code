@@ -12,12 +12,10 @@ import {
   GarrsStartWorkInput,
   type GarrsWorkItem,
   GarrsWorkItemId,
-  type ModelSelection,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Schema from "effect/Schema";
 
 import * as Decider from "./GarrsDecider.ts";

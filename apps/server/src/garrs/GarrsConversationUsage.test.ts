@@ -2,9 +2,8 @@ import { expect, it } from "@effect/vitest";
 import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { conversationUsage } from "./GarrsConversationUsage.ts";
 
 it("attributes only unambiguous root turns to the correct Garras run", () => {

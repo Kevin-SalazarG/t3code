@@ -5,8 +5,8 @@ import type {
   GarrsModelDecision,
   GarrsTask,
   GarrsWorkItemStatus,
-  ModelSelection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 
 const UNKNOWN_VALUE = "Unknown";
 

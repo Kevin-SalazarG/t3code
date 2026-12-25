@@ -1,4 +1,5 @@
-import type { OrchestrationV2PlanStep, RunId } from "@t3tools/contracts";
+import type { OrchestrationV2PlanStep } from "@t3tools/contracts/orchestrationV2";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/shell";
 import { CircleCheckIcon, CircleDashedIcon, ListTodoIcon, LoaderCircleIcon } from "lucide-react";
 

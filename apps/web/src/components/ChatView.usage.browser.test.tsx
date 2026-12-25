@@ -1,10 +1,8 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import {
-  ProviderDriverKind,
-  ServerProvider,
-  TurnItemId,
-  USAGE_CONTRACT_VERSION,
-} from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ServerProvider } from "@t3tools/contracts/server";
+import { TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { USAGE_CONTRACT_VERSION } from "@t3tools/contracts/usage";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -35,11 +33,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   ]);
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
-
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
 
 const decodeServerProvider = Schema.decodeSync(ServerProvider);
 
@@ -184,7 +177,7 @@ it("updates usage for the selected account without sending a message", async () 
   await userEvent.click(page.getByRole("option", { name: /Claude Sonnet 4\.6/ }));
   await expect.element(page.getByRole("button", { name: /Claude Sonnet 4\.6/ })).toBeVisible();
   expect(document.querySelector("#thread-details-usage-heading")?.textContent).toBe("Claude 1");
-  await expect.element(page.getByLabelText("Session: 80% left")).toBeVisible();
+  await expect.element(page.getByLabelText(/^Session: 80% left/)).toBeVisible();
   await expect.element(page.getByLabelText("Context: 2k")).not.toBeInTheDocument();
 
   await userEvent.click(
@@ -199,7 +192,7 @@ it("updates usage for the selected account without sending a message", async () 
   );
   await userEvent.click(page.getByRole("option", { name: /GPT-5\.4/ }));
   await expect.element(page.getByRole("heading", { name: "Codex" })).toBeVisible();
-  await expect.element(page.getByLabelText("Session: 90% left")).toBeVisible();
+  await expect.element(page.getByLabelText(/^Session: 90% left/)).toBeVisible();
   await expect.element(page.getByLabelText("Context: 2k")).toBeVisible();
 });
 
@@ -208,13 +201,13 @@ it("refreshes usage and cost as provider and thread state changes", async () => 
   await using _stack = fixture.stack;
   const { thread, compaction, providers, setCost } = fixture;
   await expect.element(page.getByRole("heading", { name: "Codex" })).toBeVisible();
-  await expect.element(page.getByLabelText("Session: 90% left")).toBeVisible();
+  await expect.element(page.getByLabelText(/^Session: 90% left/)).toBeVisible();
   await expect.element(page.getByLabelText("Context: 2k")).toBeVisible();
   await expect.element(page.getByLabelText("Today: ≈ $52.35")).toBeVisible();
   await act(() =>
     emitProviderStatuses([provider("codex", "codex", "Codex", 22), ...providers.slice(1)]),
   );
-  await expect.element(page.getByLabelText("Session: 78% left")).toBeVisible();
+  await expect.element(page.getByLabelText(/^Session: 78% left/)).toBeVisible();
   await act(() =>
     emitThreadEvent(thread.id, {
       type: "turn-item.updated",

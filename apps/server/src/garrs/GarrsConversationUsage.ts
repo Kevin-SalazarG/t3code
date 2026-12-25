@@ -1,9 +1,8 @@
 import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { usageFrom } from "./GarrsUsage.ts";
 
 const TERMINAL_RUNS = new Set<OrchestrationV2Run["status"]>([

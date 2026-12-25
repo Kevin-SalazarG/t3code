@@ -1,4 +1,4 @@
-import type { GarrsAttemptId, GarrsTaskId } from "@t3tools/contracts";
+import type { GarrsAttemptId, GarrsTaskId } from "@t3tools/contracts/garrs";
 
 import {
   type Decision,

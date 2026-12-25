@@ -1,4 +1,5 @@
-import { OrchestratorMcpFailure, projectIntegrationSummary } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { projectIntegrationSummary } from "@t3tools/contracts/projectIntegrations";
 import * as Effect from "effect/Effect";
 import * as ProjectIntegrations from "../../../project/ProjectIntegrations.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";

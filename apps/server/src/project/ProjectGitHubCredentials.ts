@@ -1,11 +1,10 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  ProjectId,
   ProjectIntegrationsError,
-  type ThreadId,
   type ProjectGitHubCommandInput,
   type ProjectGitHubCommandResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectIntegrations";
 import { readGitHubGitConfig } from "./GitHubGitConfig.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";

@@ -3,12 +3,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  CommandId,
-  type EnvironmentId,
-  type GarrsControlAction,
-  type GarrsWorkItemId,
-} from "@t3tools/contracts";
+import { CommandId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type GarrsControlAction, type GarrsWorkItemId } from "@t3tools/contracts/garrs";
 import { useRef, useState } from "react";
 
 import { uuidv4 } from "../../lib/uuid";

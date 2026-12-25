@@ -1,6 +1,6 @@
 import type { StaticScreenProps } from "@react-navigation/native";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   GarrsAttempt,
   GarrsConfigSnapshot,
   GarrsMessage,
@@ -9,8 +9,7 @@ import type {
   GarrsTask,
   GarrsWorkItemDetail,
   GarrsWorkItemId,
-  ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

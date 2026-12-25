@@ -5,13 +5,13 @@ import {
   type GitHubIntegrationCatalog,
   type GitHubIntegrationCatalogInput,
   ProjectIntegrationsError,
-  type ProjectId,
   type ProjectIntegrations as Config,
   type ProjectIntegrationsUpdateInput,
-  type SettingsSecretValue,
   type SupabaseCatalog,
   type SupabaseCatalogInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectIntegrations";
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Context from "effect/Context";

@@ -26,8 +26,8 @@ import type {
   GarrsTeamConfig,
   GarrsWorkItem,
   GarrsWorkItemStatus,
-  ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { SelectionResult } from "./GarrsModels.ts";
 
 // ── Roles ──────────────────────────────────────────────────────────────────

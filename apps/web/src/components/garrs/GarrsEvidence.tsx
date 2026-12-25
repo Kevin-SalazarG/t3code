@@ -1,4 +1,4 @@
-import type { GarrsPreparationCheck, GarrsVerificationCheck } from "@t3tools/contracts";
+import type { GarrsPreparationCheck, GarrsVerificationCheck } from "@t3tools/contracts/garrs";
 import { humanize } from "./garrs.logic";
 
 export function PreparationEvidence({

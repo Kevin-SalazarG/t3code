@@ -7,13 +7,15 @@ import {
 import {
   CommandId,
   type EnvironmentId,
+  type ProjectId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   type GarrsAgentStatus,
   type GarrsConfigSnapshot,
   type GarrsWorkItemId,
   type GarrsWorkItemSummary,
-  type ProjectId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

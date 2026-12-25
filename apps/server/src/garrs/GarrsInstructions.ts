@@ -12,7 +12,7 @@ import type {
   GarrsTeamConfig,
   GarrsWorkItem,
   GarrsWorkItemDetail,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
 import { isReviewTask } from "./GarrsDomain.ts";
 
 const profileOf = (config: GarrsTeamConfig, agentId: GarrsAgentId): GarrsAgentProfile =>

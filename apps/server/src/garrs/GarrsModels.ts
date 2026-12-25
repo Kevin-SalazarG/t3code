@@ -1,15 +1,15 @@
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  ProviderInstanceId,
   type GarrsAgentId,
   type GarrsAgentModelPolicy,
   type GarrsModelCandidate,
   type GarrsModelDecision,
   type GarrsModelInstruction,
-  type ModelSelection,
-  type ServerProviderModel,
-  type ServerProviderUsageLimits,
-  type OrchestrationV2ProviderFailure,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ServerProviderModel } from "@t3tools/contracts/server";
+import { type ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
+import { type OrchestrationV2ProviderFailure } from "@t3tools/contracts/orchestrationV2";
 import { garrsDriverRejection } from "./GarrsDomain.ts";
 
 export interface CatalogInstance {

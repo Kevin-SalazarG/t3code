@@ -1,9 +1,9 @@
 import {
   EMPTY_PROJECT_INTEGRATIONS,
   ProjectIntegrationsError,
-  type ProjectId,
-  type SettingsSecretValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectIntegrations";
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Clock from "effect/Clock";

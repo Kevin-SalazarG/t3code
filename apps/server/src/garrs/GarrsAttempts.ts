@@ -1,9 +1,6 @@
-import type {
-  GarrsAttempt,
-  GarrsAttemptId,
-  RunId,
-  OrchestrationV2ProviderFailure,
-} from "@t3tools/contracts";
+import type { GarrsAttempt, GarrsAttemptId } from "@t3tools/contracts/garrs";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ProviderFailure } from "@t3tools/contracts/orchestrationV2";
 import {
   currentAttempt,
   isAttemptActive,

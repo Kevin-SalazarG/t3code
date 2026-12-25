@@ -6,7 +6,7 @@ import type {
   GarrsUsageRow,
   GarrsUsageAttribution,
   GarrsWorkItemStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
 
 const UNKNOWN_VALUE = "Unknown";
 

@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   GARRS_AGENT_IDS,
-  type EnvironmentId,
   type GarrsAgentId,
   type GarrsAgentModelPolicy,
   type GarrsAutonomy,
@@ -9,8 +8,8 @@ import {
   type GarrsLimits,
   type GarrsProjectBinding,
   type GarrsTeamConfig,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 

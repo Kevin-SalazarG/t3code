@@ -10,7 +10,6 @@ import type {
   GarrsMessageId,
   GarrsPlanRevision,
   GarrsPlanRevisionId,
-  ProjectId,
   GarrsReportInput,
   GarrsReview,
   GarrsReviewId,
@@ -20,7 +19,8 @@ import type {
   GarrsTask,
   GarrsTaskId,
   GarrsWorkspaceState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Struct from "effect/Struct";
 
 import {

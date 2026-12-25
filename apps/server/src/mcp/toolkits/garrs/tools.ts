@@ -1,4 +1,5 @@
-import { GarrsToolResult, OrchestratorMcpFailure } from "@t3tools/contracts";
+import { GarrsToolResult } from "@t3tools/contracts/garrs";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 

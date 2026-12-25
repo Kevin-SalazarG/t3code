@@ -5,9 +5,9 @@ import {
   type SupabaseReadResult,
   type SupabaseWriteInput,
   type SupabaseWriteResult,
-  type ProjectIntegrationsError,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/supabaseDatabase";
+import { type ProjectIntegrationsError } from "@t3tools/contracts/projectIntegrations";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

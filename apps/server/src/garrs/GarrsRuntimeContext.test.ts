@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { GarrsAttemptId, GarrsWorkItemId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { GarrsAttemptId, GarrsWorkItemId } from "@t3tools/contracts/garrs";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { defaultTeamConfig, type WorkAggregate } from "./GarrsDomain.ts";

@@ -1,6 +1,8 @@
-import type { GarrsAttempt, OrchestrationV2Run, TurnTokenUsage } from "@t3tools/contracts";
+import type { GarrsAttempt } from "@t3tools/contracts/garrs";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import type { TurnTokenUsage } from "@t3tools/contracts/providerRuntime";
 import * as DateTime from "effect/DateTime";
-import { priceUsage, type RateTable } from "../usage/usagePricing.ts";
+import { priceUsageWithCacheSavings, type RateTable } from "../usage/usagePricing.ts";
 
 interface UsageProjection {
   readonly providerTurns: ReadonlyArray<{
@@ -160,7 +162,7 @@ export function estimateUsage(
   )
     return null;
   const { inputTokens, cachedInputTokens, cacheCreationTokens, outputTokens } = usage;
-  const priced = priceUsage(
+  const priced = priceUsageWithCacheSavings(
     rates,
     {
       model,

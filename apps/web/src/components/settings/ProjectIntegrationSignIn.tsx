@@ -1,9 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type ProjectIntegrationSignInPrompt,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type ProjectIntegrationSignInPrompt } from "@t3tools/contracts/projectIntegrations";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { supabaseIcon } from "@t3tools/client-runtime/state/project-integrations";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";

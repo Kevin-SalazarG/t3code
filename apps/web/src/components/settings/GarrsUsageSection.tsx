@@ -1,11 +1,10 @@
 import {
   GARRS_AGENT_IDS,
-  ProviderInstanceId,
-  type EnvironmentId,
   type GarrsUsageInput,
   type GarrsUsageRow,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/garrs";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 
 import { garrsEnvironment } from "../../state/garrs";

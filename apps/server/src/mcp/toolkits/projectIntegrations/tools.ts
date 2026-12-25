@@ -1,14 +1,16 @@
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import {
-  OrchestratorMcpFailure,
   ProjectIntegrationSummary,
   SupabaseCatalog,
+  ProjectGitHubCommandInput,
+  ProjectGitHubCommandResult,
+} from "@t3tools/contracts/projectIntegrations";
+import {
   SupabaseReadInput,
   SupabaseReadResult,
   SupabaseWriteInput,
   SupabaseWriteResult,
-  ProjectGitHubCommandInput,
-  ProjectGitHubCommandResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/supabaseDatabase";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ProjectIntegrations from "../../../project/ProjectIntegrations.ts";

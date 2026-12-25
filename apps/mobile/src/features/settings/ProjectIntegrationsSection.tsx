@@ -1,12 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { MenuAction } from "@react-native-menu/menu";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
-  type ProjectId,
   type ProjectIntegrationAction,
   type ProjectIntegrations,
   type SupabaseProjectConnection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectIntegrations";
 import { useRef, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";

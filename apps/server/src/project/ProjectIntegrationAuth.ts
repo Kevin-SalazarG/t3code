@@ -3,12 +3,12 @@ import { OAuthSession, OAuthTokens, encodeOAuthSession } from "./ProjectIntegrat
 import {
   ProjectIntegrationsError,
   EMPTY_PROJECT_INTEGRATIONS,
-  SourceControlProviderKind,
-  type ProjectId,
   type ProjectIntegrationSignInInput,
   type ProjectIntegrationSignInPrompt,
   type ProjectIntegrationSignInSession,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectIntegrations";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

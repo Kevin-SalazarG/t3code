@@ -1,9 +1,9 @@
 import {
   EMPTY_PROJECT_INTEGRATIONS,
   ProjectIntegrationsError,
-  type ProjectId,
   type ProjectIntegrations,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectIntegrations";
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { ProjectId, projectIntegrationContext } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { projectIntegrationContext } from "@t3tools/contracts/projectIntegrations";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";

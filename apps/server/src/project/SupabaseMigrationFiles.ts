@@ -1,4 +1,4 @@
-import { SupabaseDatabaseError } from "@t3tools/contracts";
+import { SupabaseDatabaseError } from "@t3tools/contracts/supabaseDatabase";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
