@@ -1,4 +1,3 @@
-import { projectGitHubEnvironmentKey } from "@t3tools/shared/projectGitHubEnvironment";
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
@@ -17011,10 +17010,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
-          const environmentKey = JSON.stringify([
-            ProviderAdapter.runtimePolicyEnvironmentKey(turnInput.runtimePolicy),
-            projectGitHubEnvironmentKey(mcpSession?.projectGitHub),
-          ]);
+          const environmentKey = ProviderAdapter.runtimePolicyEnvironmentKey(
+            turnInput.runtimePolicy,
+          );
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
             { ...mcpOverrides, environmentKey },
@@ -17311,20 +17309,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             settings: adapterOptions.settings,
             promptSuggestions,
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
-            environment: McpProviderSession.withProjectGitHubEnvironment(
-              claudeQueryEnvironment(
-                {
-                  ...adapterOptions.environment,
-                  ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
-                },
-                turnInput.appThread,
-                turnInput.appThread.lineage.relationshipToParent === "subagent"
-                  ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
-                  : undefined,
-                shouldResume,
-              ),
-              mcpSession,
-              hostPlatform,
+            environment: claudeQueryEnvironment(
+              {
+                ...adapterOptions.environment,
+                ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
+              },
+              turnInput.appThread,
+              turnInput.appThread.lineage.relationshipToParent === "subagent"
+                ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
+                : undefined,
+              shouldResume,
             ),
             tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
             ...(mcpOverrides.allowedTools === undefined

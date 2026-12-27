@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import { type ProjectIntegrationSignInPrompt } from "@t3tools/contracts/projectIntegrations";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { supabaseIcon } from "@t3tools/client-runtime/state/project-integrations";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { ExternalLinkIcon } from "lucide-react";
@@ -23,19 +22,10 @@ type SignInState =
 const failureMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
 
-const githubIcon = sourceControlClients.get("github").icon;
-
-export function IntegrationTitle({
-  provider,
-  children,
-}: {
-  readonly provider: "supabase" | "github";
-  readonly children: ReactNode;
-}) {
-  const icon = provider === "supabase" ? supabaseIcon : githubIcon;
+export function IntegrationTitle({ children }: { readonly children: ReactNode }) {
   return (
     <span className="flex items-center gap-2">
-      {icon ? <SourceControlIconArtwork icon={icon} className="size-4 shrink-0" /> : null}
+      <SourceControlIconArtwork icon={supabaseIcon} className="size-4 shrink-0" />
       {children}
     </span>
   );
@@ -44,7 +34,6 @@ export function IntegrationTitle({
 export function ProjectIntegrationSignInRow({
   environmentId,
   projectId,
-  provider,
   connectionId,
   title,
   description,
@@ -52,7 +41,6 @@ export function ProjectIntegrationSignInRow({
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
-  readonly provider: "supabase" | "github";
   readonly connectionId?: string;
   readonly title: string;
   readonly description: ReactNode;
@@ -65,7 +53,6 @@ export function ProjectIntegrationSignInRow({
   const cancel = useAtomCommand(projectIntegrations.cancelSignIn, { reportFailure: false });
   const [state, setState] = useState<SignInState>({ status: "idle" });
   const active = useRef<string | null>(null);
-  const name = provider === "supabase" ? "Supabase" : "GitHub";
 
   const signIn = async () => {
     if (!baseUrl || active.current) return;
@@ -75,7 +62,6 @@ export function ProjectIntegrationSignInRow({
       environmentId,
       input: {
         projectId,
-        provider,
         ...(connectionId === undefined ? {} : { connectionId }),
         redirectUri: new URL(
           "api/project-integrations/oauth/callback",
@@ -116,12 +102,10 @@ export function ProjectIntegrationSignInRow({
 
   return (
     <SettingsRow
-      title={<IntegrationTitle provider={provider}>{title}</IntegrationTitle>}
-      description={waiting ? `Finish signing in to ${name} in your browser.` : description}
+      title={<IntegrationTitle>{title}</IntegrationTitle>}
+      description={waiting ? "Finish signing in to Supabase in your browser." : description}
       status={
-        waiting?.userCode ? (
-          <span className="font-mono text-sm font-medium text-foreground">{waiting.userCode}</span>
-        ) : state.status === "failed" ? (
+        state.status === "failed" ? (
           <span role="alert" className="text-destructive">
             {state.message}
           </span>
@@ -146,7 +130,7 @@ export function ProjectIntegrationSignInRow({
               variant="outline"
               render={<a href={waiting.url} target="_blank" rel="noreferrer noopener" />}
             >
-              Open {name}
+              Open Supabase
               <ExternalLinkIcon aria-hidden className="size-3" />
             </Button>
           </>
@@ -160,7 +144,7 @@ export function ProjectIntegrationSignInRow({
             {state.status === "failed"
               ? "Try again"
               : connectionId === undefined
-                ? `Sign in with ${name}`
+                ? "Sign in with Supabase"
                 : "Reconnect"}
           </Button>
         )

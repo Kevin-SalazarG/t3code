@@ -1,4 +1,3 @@
-import { gitConfigEnv } from "@t3tools/shared/gitConfigEnv";
 import * as NodeBuffer from "node:buffer";
 
 import * as Arr from "effect/Array";
@@ -577,7 +576,6 @@ export class GitVcsDriver extends Context.Service<
     readonly updateWorktreeSubmodules: (
       worktreePath: string,
       options?: Pick<CreateWorktreeOptions, "progress" | "submodules">,
-      projectDirectory?: string,
     ) => Effect.Effect<void>;
     /** Deletes the macOS worktree checkout cache in the background. */
     readonly clearWorktreeCheckoutCache: Effect.Effect<void>;
@@ -2013,7 +2011,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         GIT_COMMITTER_NAME: "T3 Code",
         GIT_COMMITTER_EMAIL: "t3code@users.noreply.github.com",
         // Any command on the scratch index can run the clean filter, not just add.
-        ...gitConfigEnv(hostEnv, "lfs.storage", privateLfs, hostPlatform),
+        ...VcsProcess.gitConfigEnv(hostEnv, "lfs.storage", privateLfs, hostPlatform),
       };
 
       const keptIndexPath = `${tempIndexPath}.keep`;

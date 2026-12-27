@@ -2,8 +2,6 @@ import * as ProjectIntegrationAuth from "./ProjectIntegrationAuth.ts";
 import * as IntegrationStore from "./ProjectIntegrationStore.ts";
 import {
   EMPTY_PROJECT_INTEGRATIONS,
-  type GitHubIntegrationCatalog,
-  type GitHubIntegrationCatalogInput,
   ProjectIntegrationsError,
   type ProjectIntegrations as Config,
   type ProjectIntegrationsUpdateInput,
@@ -25,14 +23,10 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { SECRET_REDACTED, mapSettingsSecrets } from "../settingsSecrets.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
-import * as VcsProcess from "../vcs/VcsProcess.ts";
 
 export class ProjectIntegrations extends Context.Service<
   ProjectIntegrations,
   {
-    readonly githubCatalog: (
-      input: GitHubIntegrationCatalogInput,
-    ) => Effect.Effect<GitHubIntegrationCatalog, ProjectIntegrationsError>;
     readonly get: (projectId: ProjectId) => Effect.Effect<Config, ProjectIntegrationsError>;
     readonly update: (
       input: ProjectIntegrationsUpdateInput,
@@ -54,8 +48,6 @@ const ApiBranches = Schema.Array(
     status: Schema.String,
   }),
 );
-const ApiUser = Schema.Struct({ login: Schema.String });
-const ApiRepo = Schema.Struct({ full_name: Schema.String });
 
 const make = Effect.gen(function* () {
   const auth = yield* Effect.serviceOption(ProjectIntegrationAuth.ProjectIntegrationAuth);
@@ -64,7 +56,6 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const secrets = yield* SecretResolver.SecretResolver;
   const http = yield* HttpClient.HttpClient;
-  const process = yield* VcsProcess.VcsProcess;
   const locks = yield* KeyedLock.make<ProjectId>();
 
   const read = Effect.fn("ProjectIntegrations.read")(function* (projectId: ProjectId) {
@@ -77,7 +68,6 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => new ProjectIntegrationsError({ code: "persistence" })),
     );
     return {
-      project: project.value,
       settings: current,
       config: current.projectIntegrations[projectId] ?? EMPTY_PROJECT_INTEGRATIONS,
     };
@@ -94,23 +84,14 @@ const make = Effect.gen(function* () {
   });
 
   const request = Effect.fn("ProjectIntegrations.request")(
-    function* <S extends Schema.Top>(
-      origin: "supabase" | "github",
-      path: string,
-      token: string,
-      schema: S,
-      noBranches = false,
-    ) {
+    function* <S extends Schema.Top>(path: string, token: string, schema: S, noBranches = false) {
       const response = yield* http
         .execute(
-          HttpClientRequest.get(
-            `${origin === "supabase" ? "https://api.supabase.com" : "https://api.github.com"}${path}`,
-          ).pipe(
+          HttpClientRequest.get(`https://api.supabase.com${path}`).pipe(
             HttpClientRequest.bearerToken(token),
             HttpClientRequest.setHeaders({
               Accept: "application/json",
               "User-Agent": "T3-Code",
-              ...(origin === "github" ? { "X-GitHub-Api-Version": "2022-11-28" } : {}),
             }),
           ),
         )
@@ -153,16 +134,15 @@ const make = Effect.gen(function* () {
     connectionId: string,
   ) {
     const token = yield* connection.oauthSession !== undefined && Option.isSome(auth)
-      ? auth.value.accessToken(projectId, "supabase", connectionId)
+      ? auth.value.accessToken(projectId, connectionId)
       : credential(connection.accessToken);
-    const available = yield* request("supabase", "/v1/projects", token, ApiProjects);
+    const available = yield* request("/v1/projects", token, ApiProjects);
     const choices = available.map((entry) => ({ ref: entry.id, name: entry.name }));
     if (connection.project === null)
       return { projects: choices, branches: [] } satisfies SupabaseCatalog;
     if (!choices.some((entry) => entry.ref === connection.project?.ref))
       return yield* new ProjectIntegrationsError({ code: "not_found" });
     const branches = yield* request(
-      "supabase",
       `/v1/projects/${encodeURIComponent(connection.project.ref)}/branches`,
       token,
       ApiBranches,
@@ -212,7 +192,7 @@ const make = Effect.gen(function* () {
     return locks.withLock(
       input.projectId,
       Effect.gen(function* () {
-        const { config, project } = yield* read(input.projectId);
+        const { config } = yield* read(input.projectId);
         const action = input.action;
         let next: Config;
         if (action.type === "connect_supabase") {
@@ -232,10 +212,7 @@ const make = Effect.gen(function* () {
         } else if (action.type === "disconnect_supabase") {
           const { [action.connectionId]: _removed, ...supabase } = config.supabase;
           next = { ...config, supabase };
-        } else if (
-          action.type === "select_supabase_project" ||
-          action.type === "select_supabase_branch"
-        ) {
+        } else {
           const connection = config.supabase[action.connectionId];
           if (!connection)
             return yield* new ProjectIntegrationsError({ code: "connection_not_found" });
@@ -281,81 +258,9 @@ const make = Effect.gen(function* () {
             };
           }
           next = { ...config, supabase: { ...config.supabase, [action.connectionId]: selected } };
-        } else if (action.type === "disconnect_github") {
-          next = { ...config, github: null };
-        } else {
-          let token: string;
-          if (
-            (action.accessToken === "" || action.accessToken === SECRET_REDACTED) &&
-            config.github?.oauthSession !== undefined &&
-            Option.isSome(auth)
-          ) {
-            token = yield* auth.value.accessToken(input.projectId, "github");
-          } else if (action.accessToken === "") {
-            const result = yield* process
-              .run({
-                operation: "ProjectIntegrations.githubCredential",
-                command: "gh",
-                args: [
-                  "auth",
-                  "token",
-                  "--hostname",
-                  "github.com",
-                  ...(action.account ? ["--user", action.account] : []),
-                ],
-                cwd: project.workspaceRoot,
-                env: { GH_DEBUG: "", GH_PROMPT_DISABLED: "1", GH_TOKEN: "", GITHUB_TOKEN: "" },
-                timeoutMs: 10_000,
-              })
-              .pipe(Effect.mapError(() => new ProjectIntegrationsError({ code: "credentials" })));
-            token = result.stdout.trim();
-          } else
-            token = yield* credential(
-              action.accessToken === SECRET_REDACTED && config.github
-                ? config.github.accessToken
-                : action.accessToken,
-            );
-          if (!token) return yield* new ProjectIntegrationsError({ code: "credentials" });
-          const user = yield* request("github", "/user", token, ApiUser);
-          if (action.account && action.account.toLowerCase() !== user.login.toLowerCase())
-            return yield* new ProjectIntegrationsError({ code: "credentials" });
-          const repository = yield* request(
-            "github",
-            `/repos/${action.repository}`,
-            token,
-            ApiRepo,
-          );
-          next = {
-            ...config,
-            github: {
-              repository: repository.full_name,
-              account: user.login,
-              accessToken:
-                config.github?.oauthSession &&
-                (action.accessToken === "" || action.accessToken === SECRET_REDACTED)
-                  ? ""
-                  : token,
-              ...(config.github?.oauthSession &&
-              (action.accessToken === "" || action.accessToken === SECRET_REDACTED)
-                ? { oauthSession: config.github.oauthSession }
-                : {}),
-            },
-          };
         }
         yield* store.modify(input.projectId, (latest) =>
           Effect.gen(function* () {
-            if (action.type === "disconnect_github") return { ...latest, github: null };
-            if (action.type === "connect_github") {
-              if (next.github?.oauthSession) {
-                if (!latest.github?.oauthSession || latest.github.account !== next.github.account)
-                  return yield* new ProjectIntegrationsError({ code: "credentials" });
-                return {
-                  ...latest,
-                  github: { ...next.github, oauthSession: latest.github.oauthSession },
-                };
-              }
-              return { ...latest, github: next.github };
-            }
             if (action.type === "disconnect_supabase") {
               const { [action.connectionId]: _removed, ...supabase } = latest.supabase;
               return { ...latest, supabase };
@@ -385,32 +290,7 @@ const make = Effect.gen(function* () {
       }),
     );
   });
-  const githubCatalog = Effect.fn("ProjectIntegrations.githubCatalog")(function* ({
-    projectId,
-    page,
-  }: GitHubIntegrationCatalogInput) {
-    const { config } = yield* read(projectId);
-    if (!config.github)
-      return yield* new ProjectIntegrationsError({ code: "connection_not_found" });
-    const token = yield* config.github.oauthSession !== undefined && Option.isSome(auth)
-      ? auth.value.accessToken(projectId, "github")
-      : credential(config.github.accessToken);
-    const user = yield* request("github", "/user", token, ApiUser);
-    if (user.login.toLowerCase() !== config.github.account.toLowerCase())
-      return yield* new ProjectIntegrationsError({ code: "credentials" });
-    const repositories = yield* request(
-      "github",
-      `/user/repos?per_page=100&page=${page}&sort=updated`,
-      token,
-      Schema.Array(ApiRepo),
-    );
-    return {
-      account: user.login,
-      repositories: repositories.map((repository) => repository.full_name),
-      nextPage: repositories.length === 100 ? page + 1 : null,
-    };
-  });
-  return ProjectIntegrations.of({ get, catalog, update, githubCatalog });
+  return ProjectIntegrations.of({ get, catalog, update });
 });
 
 export const layer = Layer.effect(ProjectIntegrations, make);

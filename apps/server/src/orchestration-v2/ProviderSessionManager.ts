@@ -1,6 +1,3 @@
-import * as ProjectGitHub from "../project/ProjectGitHubCredentials.ts";
-import * as Redacted from "effect/Redacted";
-import { projectGitHubEnvironmentKey } from "@t3tools/shared/projectGitHubEnvironment";
 import * as NodeUtil from "node:util";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -575,7 +572,6 @@ export const layerWithOptions = (
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
-      const projectGitHub = yield* Effect.serviceOption(ProjectGitHub.ProjectGitHubCredentials);
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
@@ -909,7 +905,6 @@ export const layerWithOptions = (
       const prepareMcpSession = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
-        projectGitHub?: McpProviderSessionConfig["projectGitHub"],
       ): Effect.Effect<PreparedMcpCredential> =>
         mcpPrepareLock.withLock(
           threadId,
@@ -977,7 +972,6 @@ export const layerWithOptions = (
                 yield* Effect.gen(function* () {
                   yield* mcpSessions.set({
                     ...existing,
-                    ...(projectGitHub === undefined ? {} : { projectGitHub }),
                     mcpProject,
                     ...gatewayHooks(threadId, routedFingerprint),
                     tools: yield* routeThroughGateway(existing, tools),
@@ -1012,7 +1006,6 @@ export const layerWithOptions = (
             });
             yield* mcpSessions.set({
               ...credential.config,
-              ...(projectGitHub === undefined ? {} : { projectGitHub }),
               subagent,
               mcpProject,
               ...gatewayHooks(threadId, routedFingerprint),
@@ -2514,7 +2507,6 @@ export const layerWithOptions = (
         readonly providerSessionId: ProviderSessionId;
         readonly threadId: ThreadId;
         readonly providerInstanceId: ProviderInstanceId;
-        readonly projectGitHub?: McpProviderSessionConfig["projectGitHub"];
       }) =>
         Effect.suspend(() => {
           let attachedTo: ProviderAdapter.ProviderAdapterSessionRuntime | undefined;
@@ -4113,49 +4105,6 @@ export const layerWithOptions = (
                   });
                 }
               }
-              const github = Option.isSome(projectGitHub)
-                ? yield* projectGitHub.value.forThread(input.threadId).pipe(
-                    Effect.map((binding) =>
-                      Option.isSome(binding)
-                        ? {
-                            ...binding.value,
-                            token: Redacted.value(binding.value.token),
-                            repository: binding.value.repository,
-                            fingerprint: binding.value.fingerprint,
-                          }
-                        : null,
-                    ),
-                    // Keep coding available while failed project authentication stays isolated from global credentials.
-                    Effect.orElseSucceed(() => ({
-                      token: "t3-project-github-authentication-required",
-                      repository: null,
-                      fingerprint: "unavailable",
-                      blocked: true,
-                    })),
-                  )
-                : null;
-              const currentMcp = yield* mcpSessions.read(input.threadId);
-              if (currentMcp !== undefined && Option.isSome(projectGitHub)) {
-                yield* mcpSessions.set({ ...currentMcp, projectGitHub: github });
-                if (
-                  projectGitHubEnvironmentKey(currentMcp.projectGitHub) !==
-                  projectGitHubEnvironmentKey(github)
-                ) {
-                  yield* Ref.update(
-                    sessions,
-                    (current) =>
-                      new Map(
-                        [...current].map(([key, entry]) => {
-                          const loadedProviderThreadKeyByThread = new Map(
-                            entry.loadedProviderThreadKeyByThread,
-                          );
-                          loadedProviderThreadKeyByThread.delete(input.threadId);
-                          return [key, { ...entry, loadedProviderThreadKeyByThread }];
-                        }),
-                      ),
-                  );
-                }
-              }
               const key = sessionKey(input.providerSessionId);
               let existing = (yield* Ref.get(sessions)).get(key);
               const target = {
@@ -4236,7 +4185,6 @@ export const layerWithOptions = (
                   providerSessionId: input.providerSessionId,
                   threadId: input.threadId,
                   providerInstanceId: existing.runtime.instanceId,
-                  ...(Option.isSome(projectGitHub) ? { projectGitHub: github } : {}),
                 });
                 yield* touchActivity(input.providerSessionId);
                 const live = (yield* Ref.get(sessions)).get(key);
@@ -4252,7 +4200,6 @@ export const layerWithOptions = (
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
-                Option.isSome(projectGitHub) ? github : undefined,
               );
               const mcpCredentialId = prepared.mcpCredentialId;
               let reservationDropped = mcpCredentialId === undefined;

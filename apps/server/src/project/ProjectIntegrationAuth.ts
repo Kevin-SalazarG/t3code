@@ -7,21 +7,16 @@ import {
   type ProjectIntegrationSignInPrompt,
   type ProjectIntegrationSignInSession,
 } from "@t3tools/contracts/projectIntegrations";
-import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { type ProjectId } from "@t3tools/contracts/baseSchemas";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   FetchHttpClient,
   HttpClient,
@@ -33,38 +28,21 @@ import {
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as IntegrationStore from "./ProjectIntegrationStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as SourceControlSignIn from "../sourceControl/SourceControlSignIn.ts";
-import * as VcsProcess from "../vcs/VcsProcess.ts";
 
 const CALLBACK_PATH = "/api/project-integrations/oauth/callback";
 const RegisteredClient = Schema.Struct({ client_id: Schema.String, client_secret: Schema.String });
-const AppSession = Schema.fromJsonString(
-  Schema.Struct({
-    accessToken: Schema.String,
-    accessTokenExpiresAt: Schema.NullOr(Schema.Number),
-    refreshToken: Schema.NullOr(Schema.String),
-  }),
-);
-
-const decodeAppSession = Schema.decodeUnknownEffect(AppSession);
-const decodeAppSettings = Schema.decodeUnknownEffect(
-  Schema.Struct({ signIns: Schema.Record(Schema.String, Schema.String) }),
-);
-
 interface Pending {
   readonly projectId: ProjectId;
   readonly prompt: ProjectIntegrationSignInPrompt;
   readonly done: Deferred.Deferred<void, ProjectIntegrationsError>;
-  readonly oauth?: {
+  readonly oauth: {
     readonly connectionId?: string;
     readonly clientId: string;
     readonly clientSecret: string;
     readonly verifier: string;
     readonly redirectUri: string;
   };
-  fiber?: Fiber.Fiber<void>;
   consumed: boolean;
-  cancel?: Effect.Effect<void>;
 }
 
 export class ProjectIntegrationAuth extends Context.Service<
@@ -82,8 +60,7 @@ export class ProjectIntegrationAuth extends Context.Service<
     readonly complete: (query: URLSearchParams) => Effect.Effect<void, ProjectIntegrationsError>;
     readonly accessToken: (
       projectId: ProjectId,
-      provider: "supabase" | "github",
-      connectionId?: string,
+      connectionId: string,
     ) => Effect.Effect<string, ProjectIntegrationsError>;
   }
 >()("t3/project/ProjectIntegrationAuth") {}
@@ -95,11 +72,6 @@ const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const vcs = yield* VcsProcess.VcsProcess;
-  const hostEnvironment = yield* HostProcess.Environment;
-  const sourceControl = yield* Effect.serviceOption(SourceControlSignIn.SourceControlSignIn);
-  const scope = yield* Effect.scope;
   const pending = new Map<string, Pending>();
   const credentials = yield* Credentials.ProjectIntegrationCredentials;
 
@@ -113,7 +85,6 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => new ProjectIntegrationsError({ code: "persistence" })),
     );
     return {
-      project: project.value,
       settings: current,
       config: current.projectIntegrations[projectId] ?? EMPTY_PROJECT_INTEGRATIONS,
     };
@@ -145,18 +116,15 @@ const make = Effect.gen(function* () {
   const postForm = (
     url: string,
     values: Record<string, string>,
-    client?: { readonly clientId: string; readonly clientSecret: string },
-  ) => {
-    const request = HttpClientRequest.post(url).pipe(HttpClientRequest.bodyUrlParams(values));
-    return client
-      ? request.pipe(
-          HttpClientRequest.setHeader(
-            "Authorization",
-            `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString("base64")}`,
-          ),
-        )
-      : request;
-  };
+    client: { readonly clientId: string; readonly clientSecret: string },
+  ) =>
+    HttpClientRequest.post(url).pipe(
+      HttpClientRequest.bodyUrlParams(values),
+      HttpClientRequest.setHeader(
+        "Authorization",
+        `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString("base64")}`,
+      ),
+    );
   const saveSupabase = Effect.fn("ProjectIntegrationAuth.saveSupabase")(function* (
     projectId: ProjectId,
     connectionId: string,
@@ -187,263 +155,80 @@ const make = Effect.gen(function* () {
       });
     });
   });
-  const saveGithub = Effect.fn("ProjectIntegrationAuth.saveGithub")(function* (
-    projectId: ProjectId,
-    token: string,
-    session?: typeof OAuthSession.Type,
-  ) {
-    const user = yield* request(
-      HttpClientRequest.get("https://api.github.com/user").pipe(
-        HttpClientRequest.bearerToken(token),
-        HttpClientRequest.setHeader("User-Agent", "T3-Code"),
-      ),
-      Schema.Struct({ login: Schema.String }),
-    );
-    const oauthSession = session
-      ? yield* encodeOAuthSession(session).pipe(
-          Effect.mapError(() => new ProjectIntegrationsError({ code: "persistence" })),
-        )
-      : undefined;
-    yield* store.modify(projectId, (config) =>
-      Effect.succeed({
-        ...config,
-        github: {
-          account: user.login,
-          repository: null,
-          accessToken: session ? "" : token,
-          ...(oauthSession === undefined ? {} : { oauthSession }),
-        },
-      }),
-    );
-  });
-
   const start = Effect.fn("ProjectIntegrationAuth.start")(function* (
     input: ProjectIntegrationSignInInput,
   ) {
-    const { project, config } = yield* read(input.projectId);
-    if (input.connectionId !== undefined) {
-      if (input.provider !== "supabase")
-        return yield* new ProjectIntegrationsError({ code: "invalid_selection" });
-      if (!Object.hasOwn(config.supabase, input.connectionId))
-        return yield* new ProjectIntegrationsError({ code: "connection_not_found" });
-    }
+    const { config } = yield* read(input.projectId);
+    if (input.connectionId !== undefined && !Object.hasOwn(config.supabase, input.connectionId))
+      return yield* new ProjectIntegrationsError({ code: "connection_not_found" });
     const now = yield* Clock.currentTimeMillis;
     for (const [id, entry] of pending)
       if (entry.prompt.expiresAt < now) {
         pending.delete(id);
         yield* Deferred.fail(entry.done, new ProjectIntegrationsError({ code: "auth_expired" }));
-        if (entry.cancel) yield* entry.cancel;
-        if (entry.fiber) yield* Fiber.interrupt(entry.fiber);
       }
     if (pending.size >= 20) return yield* new ProjectIntegrationsError({ code: "rate_limited" });
     const id = Buffer.from(yield* random.randomBytes(32)).toString("base64url");
     const done = yield* Deferred.make<void, ProjectIntegrationsError>();
-    if (input.provider === "supabase") {
-      const redirect = yield* Effect.try({
-        try: () => new URL(input.redirectUri),
-        catch: () => new ProjectIntegrationsError({ code: "invalid_selection" }),
-      });
-      if (
-        !["http:", "https:"].includes(redirect.protocol) ||
-        redirect.username ||
-        redirect.password ||
-        !redirect.pathname.endsWith(CALLBACK_PATH) ||
-        redirect.search ||
-        redirect.hash
-      )
-        return yield* new ProjectIntegrationsError({ code: "invalid_selection" });
-      const verifier = Buffer.from(yield* random.randomBytes(32)).toString("base64url");
-      const challenge = Buffer.from(
-        yield* digest.digest(Digest.sha256, new TextEncoder().encode(verifier)).pipe(Effect.orDie),
-      ).toString("base64url");
-      const client = yield* request(
-        HttpClientRequest.post("https://api.supabase.com/platform/oauth/apps/register").pipe(
-          HttpClientRequest.bodyJsonUnsafe({
-            client_name: "T3 Code",
-            redirect_uris: [redirect.href],
-            grant_types: ["authorization_code", "refresh_token"],
-            response_types: ["code"],
-            token_endpoint_auth_method: "client_secret_basic",
-            scope: "organizations:read projects:read environment:read database:read database:write",
-          }),
-        ),
-        RegisteredClient,
-      );
-      const url = new URL("https://api.supabase.com/v1/oauth/authorize");
-      url.search = new URLSearchParams({
-        client_id: client.client_id,
-        redirect_uri: redirect.href,
-        response_type: "code",
-        state: id,
-        code_challenge: challenge,
-        code_challenge_method: "S256",
-      }).toString();
-      const prompt = { id, url: url.href, userCode: null, expiresAt: now + 600_000 };
-      pending.set(id, {
-        projectId: input.projectId,
-        prompt,
-        done,
-        consumed: false,
-        oauth: {
-          ...(input.connectionId === undefined ? {} : { connectionId: input.connectionId }),
-          clientId: client.client_id,
-          clientSecret: client.client_secret,
-          verifier,
-          redirectUri: redirect.href,
-        },
-      });
-      return prompt;
-    }
-    const promptReady = yield* Deferred.make<
-      ProjectIntegrationSignInPrompt,
-      ProjectIntegrationsError
-    >();
-    const entry: Pending = {
+    const redirect = yield* Effect.try({
+      try: () => new URL(input.redirectUri),
+      catch: () => new ProjectIntegrationsError({ code: "invalid_selection" }),
+    });
+    if (
+      !["http:", "https:"].includes(redirect.protocol) ||
+      redirect.username ||
+      redirect.password ||
+      !redirect.pathname.endsWith(CALLBACK_PATH) ||
+      redirect.search ||
+      redirect.hash
+    )
+      return yield* new ProjectIntegrationsError({ code: "invalid_selection" });
+    const verifier = Buffer.from(yield* random.randomBytes(32)).toString("base64url");
+    const challenge = Buffer.from(
+      yield* digest.digest(Digest.sha256, new TextEncoder().encode(verifier)).pipe(Effect.orDie),
+    ).toString("base64url");
+    const client = yield* request(
+      HttpClientRequest.post("https://api.supabase.com/platform/oauth/apps/register").pipe(
+        HttpClientRequest.bodyJsonUnsafe({
+          client_name: "T3 Code",
+          redirect_uris: [redirect.href],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "client_secret_basic",
+          scope: "organizations:read projects:read environment:read database:read database:write",
+        }),
+      ),
+      RegisteredClient,
+    );
+    const url = new URL("https://api.supabase.com/v1/oauth/authorize");
+    url.search = new URLSearchParams({
+      client_id: client.client_id,
+      redirect_uri: redirect.href,
+      response_type: "code",
+      state: id,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+    }).toString();
+    const prompt = { id, url: url.href, expiresAt: now + 600_000 };
+    pending.set(id, {
       projectId: input.projectId,
-      prompt: {
-        id,
-        url: "https://github.com/login/device",
-        userCode: null,
-        expiresAt: now + 600_000,
-      },
+      prompt,
       done,
       consumed: false,
-    };
-    pending.set(id, entry);
-    const login = Effect.gen(function* () {
-      const appPrompt = Option.isNone(sourceControl)
-        ? null
-        : yield* sourceControl.value
-            .start({ provider: SourceControlProviderKind.make("github"), host: "github.com" })
-            .pipe(
-              Effect.catchTags({
-                SourceControlSignInError: (error) =>
-                  error.reason === "unsupported"
-                    ? Effect.succeed(null)
-                    : Effect.fail(new ProjectIntegrationsError({ code: "unavailable" })),
-              }),
-            );
-      if (appPrompt !== null && Option.isSome(sourceControl)) {
-        entry.cancel = sourceControl.value
-          .cancel({ provider: SourceControlProviderKind.make("github"), host: "github.com" })
-          .pipe(Effect.ignore);
-        yield* Deferred.succeed(promptReady, {
-          id,
-          url: appPrompt.verificationUri,
-          userCode: appPrompt.userCode,
-          expiresAt: appPrompt.expiresAt,
-        });
-        yield* sourceControl.value
-          .wait({ provider: SourceControlProviderKind.make("github"), host: "github.com" })
-          .pipe(Effect.mapError(() => new ProjectIntegrationsError({ code: "credentials" })));
-        const current = (yield* read(input.projectId)).settings.sourceControlHosts.github;
-        const values = yield* decodeAppSettings(current).pipe(
-          Effect.mapError(() => new ProjectIntegrationsError({ code: "credentials" })),
-        );
-        const session = yield* decodeAppSession(values.signIns["github.com"]).pipe(
-          Effect.mapError(() => new ProjectIntegrationsError({ code: "credentials" })),
-        );
-        yield* saveGithub(input.projectId, session.accessToken, {
-          provider: "github",
-          clientId: hostEnvironment.T3CODE_GITHUB_APP_CLIENT_ID ?? "",
-          clientSecret: "",
-          accessToken: session.accessToken,
-          refreshToken: session.refreshToken ?? "",
-          expiresAt: session.accessTokenExpiresAt ?? Number.MAX_SAFE_INTEGER,
-        });
-      } else {
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const child = yield* spawner
-              .spawn(
-                ChildProcess.make(
-                  "gh",
-                  [
-                    "auth",
-                    "login",
-                    "--web",
-                    "--hostname",
-                    "github.com",
-                    "--git-protocol",
-                    "https",
-                    "--skip-ssh-key",
-                  ],
-                  {
-                    cwd: project.workspaceRoot,
-                    extendEnv: true,
-                    env: {
-                      GH_DEBUG: "",
-                      GH_TOKEN: "",
-                      GITHUB_TOKEN: "",
-                      GH_BROWSER: "false",
-                      GH_PROMPT_DISABLED: "1",
-                    },
-                  },
-                ),
-              )
-              .pipe(Effect.mapError(() => new ProjectIntegrationsError({ code: "credentials" })));
-            const readPrompt = (stream: typeof child.stdout) =>
-              stream.pipe(
-                Stream.decodeText,
-                Stream.splitLines,
-                Stream.runForEach((line) => {
-                  const code = /\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/.exec(line)?.[1];
-                  return code
-                    ? Deferred.succeed(promptReady, { ...entry.prompt, userCode: code })
-                    : Effect.void;
-                }),
-              );
-            const [, , exitCode] = yield* Effect.all(
-              [readPrompt(child.stdout), readPrompt(child.stderr), child.exitCode],
-              { concurrency: "unbounded" },
-            ).pipe(Effect.mapError(() => new ProjectIntegrationsError({ code: "credentials" })));
-            if (Number(exitCode) !== 0)
-              return yield* new ProjectIntegrationsError({ code: "credentials" });
-          }),
-        );
-        const token = yield* vcs
-          .run({
-            operation: "ProjectIntegrationAuth.githubCredential",
-            command: "gh",
-            args: ["auth", "token", "--hostname", "github.com"],
-            cwd: project.workspaceRoot,
-            env: { GH_DEBUG: "", GH_PROMPT_DISABLED: "1", GH_TOKEN: "", GITHUB_TOKEN: "" },
-            timeoutMs: 10_000,
-          })
-          .pipe(Effect.mapError(() => new ProjectIntegrationsError({ code: "credentials" })));
-        yield* saveGithub(input.projectId, token.stdout.trim());
-      }
-    }).pipe(
-      Effect.timeout("10 minutes"),
-      Effect.mapError((error) =>
-        error._tag === "TimeoutError"
-          ? new ProjectIntegrationsError({ code: "auth_expired" })
-          : error,
-      ),
-      Effect.matchEffect({
-        onFailure: (error) =>
-          Effect.all([Deferred.fail(promptReady, error), Deferred.fail(done, error)]).pipe(
-            Effect.asVoid,
-          ),
-        onSuccess: () => Deferred.succeed(done, undefined).pipe(Effect.asVoid),
-      }),
-    );
-    entry.fiber = yield* Effect.forkIn(login, scope);
-    return yield* Deferred.await(promptReady).pipe(
-      Effect.timeout("20 seconds"),
-      Effect.catchTags({
-        TimeoutError: () => Effect.fail(new ProjectIntegrationsError({ code: "unavailable" })),
-      }),
-    );
+      oauth: {
+        ...(input.connectionId === undefined ? {} : { connectionId: input.connectionId }),
+        clientId: client.client_id,
+        clientSecret: client.client_secret,
+        verifier,
+        redirectUri: redirect.href,
+      },
+    });
+    return prompt;
   });
 
   const complete = Effect.fn("ProjectIntegrationAuth.complete")(function* (query: URLSearchParams) {
     const entry = pending.get(query.get("state") ?? "");
-    if (
-      !entry?.oauth ||
-      entry.consumed ||
-      entry.prompt.expiresAt < (yield* Clock.currentTimeMillis)
-    )
+    if (!entry || entry.consumed || entry.prompt.expiresAt < (yield* Clock.currentTimeMillis))
       return yield* new ProjectIntegrationsError({ code: "auth_expired" });
     entry.consumed = true;
     const result = yield* Effect.result(
@@ -453,7 +238,7 @@ const make = Effect.gen(function* () {
         const code = query.get("code");
         if (!code || (query.has("iss") && query.get("iss") !== "https://api.supabase.com"))
           return yield* new ProjectIntegrationsError({ code: "credentials" });
-        const oauth = entry.oauth!;
+        const oauth = entry.oauth;
         const tokens = yield* request(
           postForm(
             "https://api.supabase.com/v1/oauth/token",
@@ -514,8 +299,6 @@ const make = Effect.gen(function* () {
     const entry = yield* sessionFor(input);
     pending.delete(input.id);
     entry.consumed = true;
-    if (entry.cancel) yield* entry.cancel;
-    if (entry.fiber) yield* Fiber.interrupt(entry.fiber);
     yield* Deferred.fail(entry.done, new ProjectIntegrationsError({ code: "auth_cancelled" }));
   });
   return ProjectIntegrationAuth.of({

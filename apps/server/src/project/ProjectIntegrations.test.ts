@@ -6,13 +6,11 @@ import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Settings from "../serverSettings.ts";
 import * as IntegrationStore from "./ProjectIntegrationStore.ts";
-import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as Integrations from "./ProjectIntegrations.ts";
 import * as Auth from "./ProjectIntegrationAuth.ts";
 
@@ -47,11 +45,7 @@ const setup = (
           ? [production, { id: "other", name: "Other" }]
           : route.endsWith("/branches")
             ? (options.branches ?? [development])
-            : route === "/user"
-              ? { login: "developer" }
-              : route === "/user/repos"
-                ? [{ full_name: "acme/app" }]
-                : { full_name: "acme/app" };
+            : {};
       return HttpClientResponse.fromWeb(
         request,
         Response.json(body, {
@@ -135,16 +129,6 @@ const setup = (
               ),
           }),
           Layer.mock(SecretResolver.SecretResolver)({ read: () => Effect.succeed([]) }),
-          Layer.mock(VcsProcess.VcsProcess)({
-            run: () =>
-              Effect.succeed({
-                stdout: "github-cli-credential",
-                stderr: "",
-                exitCode: ChildProcessSpawner.ExitCode(0),
-                stdoutTruncated: false,
-                stderrTruncated: false,
-              }),
-          }),
         ),
       ),
     ),
@@ -152,7 +136,7 @@ const setup = (
 };
 
 it.effect(
-  "links multiple databases, selects Supabase branches independently, and preserves GitHub and other projects",
+  "links multiple databases, selects Supabase branches independently, and preserves other projects",
   () => {
     const fixture = setup();
     return Effect.gen(function* () {
@@ -179,27 +163,14 @@ it.effect(
         branchId: development.id,
       });
       yield* update(first, {
-        type: "connect_github",
-        repository: "acme/app",
-        accessToken: "github-credential",
-      });
-      yield* update(first, {
         type: "connect_supabase",
         connectionId: "analytics",
         label: "Analytics",
         accessToken: "analytics-credential",
       });
-      const repositories = yield* service.githubCatalog({ projectId: first, page: 1 });
-      expect(repositories).toEqual({
-        account: "developer",
-        repositories: ["acme/app"],
-        nextPage: null,
-      });
       const config = yield* service.get(first);
       expect(Object.keys(config.supabase)).toEqual(["db", "analytics"]);
       expect(config.supabase.db?.branch?.projectRef).toBe("development");
-      expect(config.github).toMatchObject({ repository: "acme/app", account: "developer" });
-      expect(config.github?.accessToken).not.toBe("github-credential");
       expect(config.supabase.db?.accessToken).not.toBe(`${first}-credential`);
       const context = projectIntegrationContext(config);
       expect(context).toContain('"projectRef":"development"');
@@ -220,16 +191,10 @@ it.effect(
       });
       expect((yield* service.get(first)).supabase.db?.branch).toBeNull();
       yield* update(first, { type: "disconnect_supabase", connectionId: "db" });
-      yield* update(first, { type: "disconnect_github" });
       expect(Object.keys((yield* service.get(first)).supabase)).toEqual(["analytics"]);
-      expect((yield* service.get(first)).github).toBeNull();
       expect(Object.keys((yield* service.get(second)).supabase)).toEqual(["db"]);
       expect(
-        fixture.requests.every(
-          (entry) =>
-            entry.url.startsWith("https://api.supabase.com/") ||
-            entry.url.startsWith("https://api.github.com/"),
-        ),
+        fixture.requests.every((entry) => entry.url.startsWith("https://api.supabase.com/")),
       ).toBe(true);
       expect(fixture.requests[0]?.token).toBe(`Bearer ${first}-credential`);
     }).pipe(Effect.provide(fixture.layer));
@@ -270,7 +235,6 @@ it.effect.each([
   "branching-disabled",
   "foreign-parent",
   "missing-project",
-  "cli-account",
   "oauth-refresh",
 ] as const)("validates integration selection: %s", (scenario) => {
   const fixture = setup({
@@ -289,31 +253,6 @@ it.effect.each([
     if (scenario === "missing-project") {
       expect((yield* service.get(first).pipe(Effect.flip)).code).toBe("project_not_found");
       expect(fixture.requests).toEqual([]);
-      return;
-    }
-    if (scenario === "cli-account") {
-      yield* service.update({
-        projectId: first,
-        action: {
-          type: "connect_github",
-          repository: "acme/app",
-          accessToken: "",
-          account: "developer",
-        },
-      });
-      expect(fixture.requests[0]?.token).toBe("Bearer github-cli-credential");
-      const error = yield* service
-        .update({
-          projectId: first,
-          action: {
-            type: "connect_github",
-            repository: "acme/app",
-            accessToken: "test",
-            account: "different-account",
-          },
-        })
-        .pipe(Effect.flip);
-      expect(error.code).toBe("credentials");
       return;
     }
     yield* service.update({

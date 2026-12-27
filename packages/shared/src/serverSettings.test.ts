@@ -724,7 +724,7 @@ describe("synchronized model preferences", () => {
 });
 
 it("keeps integrations isolated by project and replaces a cleared connection", () => {
-  const config = { supabase: {}, github: null };
+  const config = { supabase: {} };
   const first = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
     projectIntegrations: { [ProjectId.make("integrations-a")]: config },
   });

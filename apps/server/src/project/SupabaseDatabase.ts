@@ -190,7 +190,7 @@ const make = Effect.gen(function* () {
     );
     if (!branch) return yield* new SupabaseDatabaseError({ code: "target_changed" });
     const token = yield* auth
-      .accessToken(context.projectId, "supabase", input.connectionId)
+      .accessToken(context.projectId, input.connectionId)
       .pipe(Effect.mapError(integrationFailure));
     const latest = (yield* integrations
       .get(context.projectId)

@@ -1,21 +1,16 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
-import * as SourceControlSignIn from "../sourceControl/SourceControlSignIn.ts";
 import * as Layer from "effect/Layer";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Settings from "../serverSettings.ts";
 import * as IntegrationStore from "./ProjectIntegrationStore.ts";
-import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as Auth from "./ProjectIntegrationAuth.ts";
 import * as Credentials from "./ProjectIntegrationCredentials.ts";
 
@@ -25,8 +20,6 @@ const redirectUri = "http://localhost:3773/api/project-integrations/oauth/callba
 const setup = (
   options: {
     readonly beforeToken?: Effect.Effect<void>;
-    readonly githubApp?: boolean;
-    readonly cliSpawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
   } = {},
 ) => {
   const requests: Array<{ path: string; body: string; authorization: string | undefined }> = [];
@@ -40,13 +33,11 @@ const setup = (
       requests.push({ path, body, authorization: request.headers.authorization });
       const response = path.endsWith("/register")
         ? { client_id: "public-client", client_secret: "private-client-secret" }
-        : path === "/user"
-          ? { login: "project-account" }
-          : {
-              access_token: `private-access-${++exchanges}`,
-              refresh_token: `private-refresh-${exchanges}`,
-              expires_in: 120,
-            };
+        : {
+            access_token: `private-access-${++exchanges}`,
+            refresh_token: `private-refresh-${exchanges}`,
+            expires_in: 120,
+          };
       return HttpClientResponse.fromWeb(request, Response.json(response));
     }),
   );
@@ -57,49 +48,8 @@ const setup = (
       Layer.provideMerge(IntegrationStore.layer),
       Layer.provideMerge(
         Layer.mergeAll(
-          Settings.ServerSettingsService.layerTest(
-            options.githubApp
-              ? {
-                  sourceControlHosts: {
-                    github: {
-                      signIns: {
-                        "github.com":
-                          '{"accessToken":"private-github-access","accessTokenExpiresAt":9999999999999,"refreshToken":"private-github-refresh"}',
-                      },
-                    },
-                  },
-                }
-              : {},
-          ),
-          ...(options.githubApp
-            ? [
-                Layer.mock(SourceControlSignIn.SourceControlSignIn)({
-                  start: () =>
-                    Effect.succeed({
-                      userCode: "TEST-CODE",
-                      verificationUri: "https://github.com/login/device",
-                      expiresAt: 9999999999999,
-                    }),
-                  wait: () => Effect.succeed({ account: "project-account" }),
-                  cancel: () => Effect.void,
-                }),
-              ]
-            : []),
+          Settings.ServerSettingsService.layerTest(),
           Layer.succeed(HttpClient.HttpClient, http),
-          Layer.succeed(HostProcess.Environment, {}),
-          options.cliSpawner === undefined
-            ? Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({})
-            : Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, options.cliSpawner),
-          Layer.mock(VcsProcess.VcsProcess)({
-            run: () =>
-              Effect.succeed({
-                exitCode: ChildProcessSpawner.ExitCode(0),
-                stdout: "private-github-access",
-                stderr: "",
-                stdoutTruncated: false,
-                stderrTruncated: false,
-              }),
-          }),
           Layer.mock(SecretResolver.SecretResolver)({ read: () => Effect.succeed([]) }),
           Layer.mock(ProjectStore.ProjectStoreV2)({
             get: (id) =>
@@ -136,7 +86,7 @@ it.effect(
     return Effect.gen(function* () {
       const auth = yield* Auth.ProjectIntegrationAuth;
       const settings = yield* Settings.ServerSettingsService;
-      const prompt = yield* auth.start({ projectId, provider: "supabase", redirectUri });
+      const prompt = yield* auth.start({ projectId, redirectUri });
       const registration = JSON.parse(fixture.requests[0]!.body);
       expect(registration.scope.split(" ")).toEqual(
         expect.arrayContaining(["database:read", "database:write"]),
@@ -185,14 +135,11 @@ it.effect(
           },
         },
       });
-      expect(yield* auth.accessToken(projectId, "supabase", prompt.id)).toBe("private-access-1");
+      expect(yield* auth.accessToken(projectId, prompt.id)).toBe("private-access-1");
       yield* TestClock.adjust("90 seconds");
       expect(
         yield* Effect.all(
-          [
-            auth.accessToken(projectId, "supabase", prompt.id),
-            auth.accessToken(projectId, "supabase", prompt.id),
-          ],
+          [auth.accessToken(projectId, prompt.id), auth.accessToken(projectId, prompt.id)],
           { concurrency: "unbounded" },
         ),
       ).toEqual(["private-access-2", "private-access-2"]);
@@ -213,7 +160,6 @@ it.effect(
       );
       const reauthorization = yield* auth.start({
         projectId,
-        provider: "supabase",
         redirectUri,
         connectionId: prompt.id,
       });
@@ -222,15 +168,14 @@ it.effect(
       const reconnected = (yield* settings.getSettings).projectIntegrations[projectId]!.supabase;
       expect(Object.keys(reconnected)).toEqual([prompt.id]);
       expect(reconnected[prompt.id]?.branch?.projectRef).toBe("development");
-      expect(yield* auth.accessToken(projectId, "supabase", prompt.id)).toBe("private-access-3");
+      expect(yield* auth.accessToken(projectId, prompt.id)).toBe("private-access-3");
       const removed = yield* auth.start({
         projectId,
-        provider: "supabase",
         redirectUri,
         connectionId: prompt.id,
       });
       yield* settings.updateSettings({
-        projectIntegrations: { [projectId]: { supabase: {}, github: null } },
+        projectIntegrations: { [projectId]: { supabase: {} } },
       });
       expect(
         (yield* auth
@@ -252,13 +197,13 @@ it.effect.each(["cancel", "denied", "expired", "wrong-issuer", "invalid-callback
       if (scenario === "invalid-callback") {
         expect(
           (yield* auth
-            .start({ projectId, provider: "supabase", redirectUri: "https://example.test/other" })
+            .start({ projectId, redirectUri: "https://example.test/other" })
             .pipe(Effect.flip)).code,
         ).toBe("invalid_selection");
         expect(fixture.requests).toEqual([]);
         return;
       }
-      const prompt = yield* auth.start({ projectId, provider: "supabase", redirectUri });
+      const prompt = yield* auth.start({ projectId, redirectUri });
       if (scenario === "cancel") yield* auth.cancel({ projectId, id: prompt.id });
       if (scenario === "expired") yield* TestClock.adjust("11 minutes");
       const result = yield* auth
@@ -296,7 +241,7 @@ it.effect("does not save a cancelled session when the code exchange finishes aft
     yield* Effect.gen(function* () {
       const auth = yield* Auth.ProjectIntegrationAuth;
       const settings = yield* Settings.ServerSettingsService;
-      const prompt = yield* auth.start({ projectId, provider: "supabase", redirectUri });
+      const prompt = yield* auth.start({ projectId, redirectUri });
       const completing = yield* auth
         .complete(new URLSearchParams({ state: prompt.id, code: "code" }))
         .pipe(Effect.result, Effect.forkChild);
@@ -310,43 +255,4 @@ it.effect("does not save a cancelled session when the code exchange finishes aft
       expect((yield* settings.getSettings).projectIntegrations).toEqual({});
     }).pipe(Effect.provide(fixture.layer));
   }),
-);
-
-it.live.each(["app", "cli"] as const)(
-  "signs in through GitHub %s and keeps the account ready for repository selection",
-  (provider) =>
-    Effect.gen(function* () {
-      const nativeSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const executable = yield* HostProcess.ExecutablePath;
-      const cliSpawner = ChildProcessSpawner.make((command) =>
-        command._tag === "PipedCommand"
-          ? nativeSpawner.spawn(command)
-          : nativeSpawner.spawn(
-              ChildProcess.make(
-                executable,
-                [
-                  "--eval",
-                  `if (!process.env.PATH || process.env.GH_TOKEN !== '' || process.env.GITHUB_TOKEN !== '') process.exit(1);
-process.stderr.write('First copy your one-time code: TEST-CODE\\n');`,
-                ],
-                { ...command.options, cwd: undefined },
-              ),
-            ),
-      );
-      const fixture = setup({ githubApp: provider === "app", cliSpawner });
-      return yield* Effect.gen(function* () {
-        const auth = yield* Auth.ProjectIntegrationAuth;
-        const settings = yield* Settings.ServerSettingsService;
-        const prompt = yield* auth.start({ projectId, provider: "github", redirectUri });
-        expect(prompt.userCode).toBe("TEST-CODE");
-        yield* auth.wait({ projectId, id: prompt.id });
-        const github = (yield* settings.getSettings).projectIntegrations[projectId]?.github;
-        expect(github?.account).toBe("project-account");
-        expect(github?.repository).toBeNull();
-        expect(github?.accessToken).toBe(provider === "app" ? "" : "private-github-access");
-        if (provider === "app") expect(github?.oauthSession).toContain("private-github-refresh");
-        else expect(github?.oauthSession).toBeUndefined();
-        expect(yield* auth.accessToken(projectId, "github")).toBe("private-github-access");
-      }).pipe(Effect.provide(fixture.layer));
-    }).pipe(Effect.provide(NodeServices.layer)),
 );

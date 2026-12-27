@@ -3,11 +3,6 @@ import type {
   SourceControlDriver,
   SourceControlDriverInstance,
 } from "@t3tools/source-control-core/server/driver";
-import { SourceControlProviderError } from "@t3tools/contracts/sourceControl";
-import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
-import * as Option from "effect/Option";
-import * as ProjectGitHub from "../project/ProjectGitHubCredentials.ts";
-import { bindProjectGitHub } from "../project/bindProjectGitHub.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
@@ -72,7 +67,6 @@ export const DriverLoaders = Context.Reference<Readonly<Record<string, DriverImp
 /** @public */
 export const make = Effect.gen(function* () {
   const driverLoaders = yield* DriverLoaders;
-  const github = yield* Effect.serviceOption(ProjectGitHub.ProjectGitHubCredentials);
   const serverScope = yield* Effect.scope;
   const loaded = new Map<SourceControlProviderKind, SourceControlDriverInstance>();
 
@@ -87,48 +81,8 @@ export const make = Effect.gen(function* () {
       Scope.provide(scope),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
-    const bound =
-      kind !== "github" || Option.isNone(github)
-        ? instance
-        : {
-            ...instance,
-            sourceControl: bindProjectGitHub(
-              instance.sourceControl,
-              github.value,
-              (error, cwd) =>
-                new SourceControlProviderError({
-                  provider: kind,
-                  operation: "projectCredential",
-                  cwd,
-                  detail: error.message,
-                }),
-              new Set([
-                "listChangeRequests",
-                "getChangeRequest",
-                "createChangeRequest",
-                "getRepositoryCloneUrls",
-                "createRepository",
-                "getDefaultBranch",
-                "checkoutChangeRequest",
-              ]),
-            ),
-            pullRequests:
-              instance.pullRequests === null
-                ? null
-                : bindProjectGitHub(
-                    instance.pullRequests,
-                    github.value,
-                    (error) =>
-                      new PullRequestProviderError({
-                        provider: kind,
-                        operation: "projectCredential",
-                        reason: "unauthenticated",
-                        detail: error.message,
-                      }),
-                  ),
-          };
-    loaded.set(kind, bound);
-    return bound;
+    loaded.set(kind, instance);
+    return instance;
   });
   const builds = yield* Cache.makeWith(
     (driver: { readonly kind: SourceControlProviderKind; readonly load: DriverImport }) =>

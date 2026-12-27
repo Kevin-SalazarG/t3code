@@ -1425,8 +1425,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         "cloudSpeechCredentials.elevenlabs",
         "projectIntegrations.*.supabase.*.accessToken",
         "projectIntegrations.*.supabase.*.oauthSession",
-        "projectIntegrations.*.github.accessToken",
-        "projectIntegrations.*.github.oauthSession",
         "easDeviceHosts.[].accessToken",
         "simlockDeviceHosts.[].agentToken",
         "usageLimitSources.*.managementKey",
@@ -2663,11 +2661,6 @@ it.effect("vaults project integration credentials and preserves redacted edits",
               branch: null,
             },
           },
-          github: {
-            repository: "acme/app",
-            account: "acme-dev",
-            accessToken: "github-test-credential",
-          },
         },
       },
     });
@@ -2680,18 +2673,16 @@ it.effect("vaults project integration credentials and preserves redacted edits",
       secretReferences: true,
     });
     assert.equal(client.projectIntegrations[id]?.supabase.primary?.accessToken, SECRET_REDACTED);
-    assert.equal(client.projectIntegrations[id]?.github?.accessToken, SECRET_REDACTED);
     const disk = yield* fs.readFileString(config.settingsPath);
     assert.notInclude(disk, "supabase-test-credential");
     assert.notInclude(disk, "oauth-private-refresh-session");
     assert.equal(client.projectIntegrations[id]?.supabase.primary?.oauthSession, SECRET_REDACTED);
-    assert.notInclude(disk, "github-test-credential");
     yield* service.updateSettings({
       projectIntegrations: { [id]: client.projectIntegrations[id]! },
     });
     assert.equal(
-      (yield* service.getSettings).projectIntegrations[id]?.github?.accessToken,
-      "github-test-credential",
+      (yield* service.getSettings).projectIntegrations[id]?.supabase.primary?.accessToken,
+      "supabase-test-credential",
     );
     const reference = {
       provider: SecretProviderId.make("personal"),

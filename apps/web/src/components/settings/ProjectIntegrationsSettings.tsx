@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type ProjectIntegrationAction,
-  type ProjectIntegrations,
   type SupabaseProjectConnection,
 } from "@t3tools/contracts/projectIntegrations";
 import { RefreshCwIcon } from "lucide-react";
@@ -85,7 +84,6 @@ export function ProjectIntegrationsSettings({
           <ProjectIntegrationSignInRow
             environmentId={environmentId}
             projectId={projectId}
-            provider="supabase"
             title={Object.keys(config.supabase).length === 0 ? "Supabase" : "Add Supabase"}
             description={
               Object.keys(config.supabase).length === 0
@@ -94,39 +92,6 @@ export function ProjectIntegrationsSettings({
             }
             disabled={disabled}
           />
-          {config.github ? (
-            <>
-              <SettingsRow
-                title={<IntegrationTitle provider="github">GitHub</IntegrationTitle>}
-                description={`Signed in as ${config.github.account}`}
-                control={
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={disabled}
-                    onClick={() => run({ type: "disconnect_github" })}
-                  >
-                    Unlink
-                  </Button>
-                }
-              />
-              <GitHubRepositoryRow
-                target={target}
-                github={config.github}
-                disabled={disabled}
-                run={run}
-              />
-            </>
-          ) : (
-            <ProjectIntegrationSignInRow
-              environmentId={environmentId}
-              projectId={projectId}
-              provider="github"
-              title="GitHub"
-              description="Sign in to choose the repository for this project."
-              disabled={disabled}
-            />
-          )}
         </>
       ) : null}
     </SettingsSection>
@@ -160,7 +125,7 @@ function SupabaseConnection({
   return (
     <>
       <SettingsRow
-        title={<IntegrationTitle provider="supabase">{connection.label}</IntegrationTitle>}
+        title={<IntegrationTitle>{connection.label}</IntegrationTitle>}
         description="Supabase"
         status={catalog.error ? <span className="text-destructive">{catalog.error}</span> : null}
         control={
@@ -259,81 +224,11 @@ function SupabaseConnection({
       <ProjectIntegrationSignInRow
         environmentId={target.environmentId}
         projectId={target.projectId}
-        provider="supabase"
         connectionId={connectionId}
         title="Database access"
         description="Authorize database queries and migrations while keeping this project's selected branch."
         disabled={disabled}
       />
     </>
-  );
-}
-
-function GitHubRepositoryRow({
-  target,
-  github,
-  disabled,
-  run,
-}: {
-  readonly target: Target;
-  readonly github: NonNullable<ProjectIntegrations["github"]>;
-  readonly disabled: boolean;
-  readonly run: Run;
-}) {
-  const [page, setPage] = useState(1);
-  const query = useEnvironmentQuery(
-    projectIntegrations.githubCatalog({
-      environmentId: target.environmentId,
-      input: { projectId: target.projectId, page },
-    }),
-  );
-  const nextPage = query.data?.nextPage ?? null;
-  return (
-    <SettingsRow
-      title="Repository"
-      description="The GitHub repository for this project."
-      status={query.error ? <span className="text-destructive">{query.error}</span> : null}
-      control={
-        <>
-          {page > 1 ? (
-            <Button size="xs" variant="ghost" onClick={() => setPage(page - 1)}>
-              Previous
-            </Button>
-          ) : null}
-          {nextPage ? (
-            <Button size="xs" variant="ghost" onClick={() => setPage(nextPage)}>
-              More
-            </Button>
-          ) : null}
-          <Select
-            value={github.repository}
-            onValueChange={(repository) => {
-              if (repository)
-                run({
-                  type: "connect_github",
-                  repository,
-                  account: github.account,
-                  accessToken: github.accessToken,
-                });
-            }}
-          >
-            <SelectTrigger
-              size="sm"
-              aria-label="GitHub repository"
-              disabled={disabled || query.isPending || query.error !== null}
-            >
-              <SelectValue>{github.repository ?? "None"}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              {query.data?.repositories.map((repository) => (
-                <SelectItem key={repository} value={repository}>
-                  {repository}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </>
-      }
-    />
   );
 }

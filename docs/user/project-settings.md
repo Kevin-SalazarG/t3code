@@ -15,34 +15,15 @@ Use the **"Applying settings for …"** selector at the top of Settings (web/des
 
 ## Pin and archive projects
 
-Pinned projects come first in the project pickers: the project picker on a new thread, the
-new-thread list, the command palette, the sidebar project filter, and mobile. In the boring sidebar, pinned projects get the top
-folders, even with no active threads. Pin or unpin a project from its row in any of those lists,
-or press the thread pin shortcut (`mod+shift+p` by default) on the highlighted row. **Pin
-project** in the command palette and **Settings → Projects** work too. A list keeps its order
-while it is open, so a new pin moves up the next time you open it.
-
-Archive a project you are done with in **Settings → Projects**. It leaves the project pickers.
-Its threads, settings, and files stay as they are, and archived projects still show in the
-Settings project list, marked **Archived**. Choose one there and select **Unarchive** to bring it
-back. On mobile, both are in **Settings → Projects → Organize**.
-
-A project on several machines must have every machine connected to pin or archive it.
+- **Pin**: Pinned projects sort first in project pickers, the command palette, the sidebar filter, and mobile (`mod+shift+p` on a highlighted row, or **Settings → Projects**).
+- **Archive**: Archive finished projects in **Settings → Projects** (mobile: **Settings → Projects → Organize**). Archived projects leave pickers while keeping their threads, settings, and files; unarchive anytime from Settings.
+- Pinning or archiving a project that exists on multiple machines requires all of those machines to be connected.
 
 ## Project connections
 
 In **Settings → Projects → Integrations**, sign in to Supabase and select a project
-and branch. You can link several Supabase projects. Sign in to GitHub separately
-to choose its account and repository; its Git branch does not select your Supabase
-branch. Connections belong to the project on the selected environment.
-
-The linked GitHub account is used for pull requests and Git fetch, pull and push.
-Agents can use the same account through T3's project tools without changing your
-global GitHub CLI login. CLI commands through the project tools require a full-access
-thread outside plan mode. GitHub CLI must be installed for commands that use it.
-Codex and Claude also receive the account in their conversation's shell environment;
-other providers use the project tools. Disconnecting restores the environment's default
-credentials for subsequent operations. Existing commits keep their Git author identity.
+and branch. You can link several Supabase projects. Your Git branch does
+not select the Supabase branch. Connections belong to the project on the selected environment.
 
 Ask an agent connected to T3's tools to inspect tables, query data, or create and
 apply a migration using the linked connection. For example: “Show the tables in
@@ -72,68 +53,6 @@ same time. Existing history with different recorded statements, including statem
 split differently by another tool, requires reconciliation rather than overwriting.
 After a connection timeout, inspect history and the resulting state before retrying
 the same file. Reverse a change with a new migration.
-
-## Worktree branch names
-
-In **Settings → Worktrees → Worktree branch naming**, choose a static prefix,
-a model-selected semantic prefix such as `feat/` or `fix/`, or custom instructions
-for the complete name. The static prefix defaults to `t3/`; a trailing slash is
-optional, and an empty prefix adds nothing. Invalid characters in a static prefix
-are replaced with hyphens. Custom instructions are appended to
-the naming prompt and can specify issue IDs, namespaces, and casing.
-
-These settings apply to automatically named new worktree branches. Select a project
-to override its environment defaults. Worktree directories keep their original names.
-If generation fails, or a custom name is invalid or already taken, the temporary
-branch name remains.
-
-## Scheduled tasks on mobile
-
-Open **Settings → Scheduled tasks** to create scheduled tasks or manage existing
-ones across your connected environments. Use the settings filter to narrow the
-list by environment or project. Each task runs on the environment you choose,
-using its project, model, and workspace settings. Fixed-time schedules use that
-environment's time zone, which may differ from your phone's. Choose **Once**
-to run a task a single time at a date and time in your own time zone. If the
-environment is offline then, the task runs when it is back.
-
-Under **Destination**, choose where runs go. **New thread each run** keeps every
-run separate. The two one-thread choices start a thread on the first run and post
-later runs there: one continues the same conversation, the other starts each run
-in a fresh session that doesn't see earlier runs, so the thread stays readable
-without the agent's context growing. To move a one-thread task, pick another
-thread in its project under **Destination**. Moving such a task to another
-project starts a new thread there on its next run.
-
-Deleting a thread also deletes tasks that post into that thread. Tasks that start
-a new thread on each run survive deletion of their previous threads.
-An archived thread refuses messages, so a task that posts into one stays on and fails
-each run until you unarchive the thread or pick another destination. To set a task's thread
-aside without breaking it, settle the thread; see [Settle or archive](thread-sidebar.md#settle-or-archive).
-
-You can edit, pause, resume, run immediately, or delete a task from the list.
-Webhook tasks only run when their URL is called, so they can't be run
-immediately.
-Leaving an edited form asks before discarding unsaved changes.
-
-## Webhook automations
-
-In **Settings → Scheduled tasks**, choose **On webhook**
-as a task's schedule to run it whenever another service calls its URL, such as
-GitHub on a new pull request or a CI job that failed. A public URL needs a
-[T3 Connect](remote-access.md) managed tunnel; after you save the task, copy
-its URL from the editor. Without one, the editor shows only the URL's path.
-**Rotate** replaces the URL and the old one stops working.
-
-The prompt decides what the agent sees. Placeholders pull values out of the
-request: `{{body.path}}` for a JSON or form field, `{{headers.name}}`,
-`{{query.name}}`, `{{body}}` for the raw body, and `{{request}}` for everything.
-For example, `Review this PR: {{body.pull_request.html_url}}` sends only the
-pull request link. A placeholder with no value is left empty.
-
-- **Pin**: Pinned projects sort first in project pickers, the command palette, the sidebar filter, and mobile (`mod+shift+p` on a highlighted row, or **Settings → Projects**).
-- **Archive**: Archive finished projects in **Settings → Projects** (mobile: **Settings → Projects → Organize**). Archived projects leave pickers while keeping their threads, settings, and files; unarchive anytime from Settings.
-- Pinning or archiving a project that exists on multiple machines requires all of those machines to be connected.
 
 ## Project icons and multi-repo projects
 

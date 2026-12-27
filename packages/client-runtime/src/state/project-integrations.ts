@@ -17,14 +17,8 @@ export function createProjectIntegrationsAtoms<R, E>(
     tag: WS_METHODS.projectIntegrationsCatalog,
     staleTimeMs: 30_000,
   });
-  const githubCatalog = createEnvironmentRpcQueryAtomFamily(runtime, {
-    label: "project-integrations:github-catalog",
-    tag: WS_METHODS.projectIntegrationsGithubCatalog,
-    staleTimeMs: 30_000,
-  });
   return {
     config,
-    githubCatalog,
     signIn: createEnvironmentRpcCommand(runtime, {
       label: "project-integrations:sign-in",
       tag: WS_METHODS.projectIntegrationsSignIn,
@@ -35,9 +29,6 @@ export function createProjectIntegrationsAtoms<R, E>(
       onSuccess: ({ environmentId, input }, registry) =>
         Effect.sync(() => {
           registry.refresh(config({ environmentId, input: { projectId: input.projectId } }));
-          registry.refresh(
-            githubCatalog({ environmentId, input: { projectId: input.projectId, page: 1 } }),
-          );
         }),
     }),
     cancelSignIn: createEnvironmentRpcCommand(runtime, {
@@ -51,7 +42,7 @@ export function createProjectIntegrationsAtoms<R, E>(
       onSuccess: ({ environmentId, input }, registry) =>
         Effect.sync(() => {
           registry.refresh(config({ environmentId, input: { projectId: input.projectId } }));
-          if ("connectionId" in input.action && input.action.type !== "disconnect_supabase")
+          if (input.action.type !== "disconnect_supabase")
             registry.refresh(
               catalogQuery({
                 environmentId,

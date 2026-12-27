@@ -16,15 +16,6 @@ import type {
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type * as Redacted from "effect/Redacted";
-
-export const ProjectCredential = Context.Reference<{
-  readonly host: string;
-  readonly account: string;
-  readonly repository?: string | null;
-  readonly token: Redacted.Redacted<string>;
-  readonly fingerprint: string;
-} | null>("t3/sourceControl/ProjectCredential", { defaultValue: () => null });
 
 export interface SourceControlProcessInput {
   readonly operation: string;

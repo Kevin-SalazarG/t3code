@@ -1,7 +1,4 @@
-import {
-  SupabaseProjectConnection,
-  GitHubProjectConnection,
-} from "@t3tools/contracts/projectIntegrations";
+import { SupabaseProjectConnection } from "@t3tools/contracts/projectIntegrations";
 import { EasDeviceHostConfig, SimlockDeviceHostConfig } from "@t3tools/contracts/device";
 import type {
   ProviderInstanceConfig,
@@ -263,14 +260,6 @@ function mapSecretFieldGroups(
             ) as typeof connection,
           ]),
         ),
-        github:
-          config.github === null
-            ? null
-            : (mapFields(
-                config.github,
-                secretSettingsFields(GitHubProjectConnection),
-                (field) => `project-integration-${encode(projectId)}-github-${encode(field)}`,
-              ) as typeof config.github),
       },
     ]),
   );

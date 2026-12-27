@@ -1,7 +1,4 @@
-import {
-  SupabaseProjectConnection,
-  GitHubProjectConnection,
-} from "@t3tools/contracts/projectIntegrations";
+import { SupabaseProjectConnection } from "@t3tools/contracts/projectIntegrations";
 import type { SecretReference } from "@t3tools/contracts/secretReference";
 import { secretSettingsFields, type ServerSettings } from "@t3tools/contracts/settings";
 import {
@@ -140,16 +137,13 @@ export const invalidateSettingsSecrets = Effect.fn("SettingsSecrets.invalidate")
         isSecretReference(apiKey) ? [apiKey] : [],
       ),
       ...collectDeviceHostSecretReferences(current),
-      ...Object.values(current.projectIntegrations ?? {}).flatMap((config) => [
-        ...Object.values(config.supabase).flatMap((connection) =>
+      ...Object.values(current.projectIntegrations ?? {}).flatMap((config) =>
+        Object.values(config.supabase).flatMap((connection) =>
           secretReferencesInSettings(SupabaseProjectConnection, connection).map(
             ({ reference }) => reference,
           ),
         ),
-        ...secretReferencesInSettings(GitHubProjectConnection, config.github).map(
-          ({ reference }) => reference,
-        ),
-      ]),
+      ),
       ...Object.values(current.cloudSpeechCredentials).filter(isSecretReference),
     ]),
     Effect.orElseSucceed(() => undefined),

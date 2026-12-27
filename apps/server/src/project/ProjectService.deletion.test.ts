@@ -468,10 +468,7 @@ it.effect.each([
             },
           },
           projectIntegrations: {
-            [projectId]: {
-              supabase: {},
-              github: { repository: "acme/app", account: "developer", accessToken: "test-token" },
-            },
+            [projectId]: { supabase: {} },
           },
         });
 

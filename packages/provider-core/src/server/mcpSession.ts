@@ -3,10 +3,6 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/base
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
-import {
-  projectGitHubEnvironment,
-  type ProjectGitHubEnvironment,
-} from "@t3tools/shared/projectGitHubEnvironment";
 
 /**
  * Sent by MCP clients that cannot defer tools themselves. `"deferred"` lists a core set plus
@@ -100,20 +96,6 @@ export interface McpProviderSessionConfig {
    * Only then should Settings offer sign-in for a failed startup.
    */
   readonly gatewaySignInRequired?: (server: string) => Effect.Effect<boolean>;
-  readonly projectGitHub?: (ProjectGitHubEnvironment & { readonly fingerprint: string }) | null;
-}
-
-export function withProjectGitHubEnvironment(
-  base: NodeJS.ProcessEnv,
-  config: Pick<McpProviderSessionConfig, "projectGitHub"> | undefined,
-  platform: NodeJS.Platform,
-): NodeJS.ProcessEnv {
-  return config?.projectGitHub === undefined
-    ? base
-    : {
-        ...base,
-        ...projectGitHubEnvironment(base, config.projectGitHub, platform),
-      };
 }
 
 export function withAgentDeviceEnvironment(

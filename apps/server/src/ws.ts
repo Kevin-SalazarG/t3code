@@ -3740,8 +3740,6 @@ const layerWsRpc = (
           [WS_METHODS.projectIntegrationsSignIn]: (input) => integrationAuth.start(input),
           [WS_METHODS.projectIntegrationsWaitForSignIn]: (input) => integrationAuth.wait(input),
           [WS_METHODS.projectIntegrationsCancelSignIn]: (input) => integrationAuth.cancel(input),
-          [WS_METHODS.projectIntegrationsGithubCatalog]: (input) =>
-            integrations.githubCatalog(input),
           [WS_METHODS.projectIntegrationsGet]: ({ projectId }) => integrations.get(projectId),
           [WS_METHODS.projectIntegrationsUpdate]: (input) => integrations.update(input),
           [WS_METHODS.projectIntegrationsCatalog]: (input) => integrations.catalog(input),

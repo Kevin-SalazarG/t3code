@@ -118,7 +118,6 @@ const setup = Effect.fn("SupabaseDatabaseTest.setup")(function* (
                   : {}),
               }
             : {},
-          github: null,
         })),
       catalog: ({ connectionId }) =>
         Effect.succeed({

@@ -7,20 +7,11 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as SupabaseDatabase from "../../../project/SupabaseDatabase.ts";
 import { ProjectIntegrationsToolkit } from "./tools.ts";
-import * as ProjectGitHub from "../../../project/ProjectGitHubCredentials.ts";
 
 const failure = (error: { readonly message: string }) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message: error.message });
 
 export const layer = McpToolAccess.toLayer(ProjectIntegrationsToolkit, {
-  project_github: McpToolAccess.actsAsCaller(
-    Effect.fnUntraced(function* (input) {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const caller = yield* McpInvocationContext.requireThreadScope(scope, "project_github");
-      const github = yield* ProjectGitHub.ProjectGitHubCredentials;
-      return yield* github.run(caller.thread.threadId, input).pipe(Effect.mapError(failure));
-    }),
-  ),
   project_integrations: McpToolAccess.readsAsCaller(
     Effect.fnUntraced(function* (input) {
       const scope = yield* McpInvocationContext.McpInvocationContext;

@@ -1,6 +1,3 @@
-import { ProjectId } from "@t3tools/contracts/baseSchemas";
-import { projectGitHubEnvironment } from "@t3tools/shared/projectGitHubEnvironment";
-import * as ProcessRunner from "../processRunner.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -50,8 +47,6 @@ import {
   type ReviewDiffPreviewResult,
 } from "@t3tools/contracts/review";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
-import * as ProjectGitHub from "../project/ProjectGitHubCredentials.ts";
-import * as Redacted from "effect/Redacted";
 import * as ServerConfig from "../config.ts";
 import {
   defaultCheckoutWorkers,
@@ -412,100 +407,6 @@ describe("Git output collection", () => {
     ),
   );
 });
-
-it.effect(
-  "uses project credentials for network commands without resolving local file names as commands",
-  () =>
-    Effect.gen(function* () {
-      const seen: Array<string | undefined> = [];
-      const resolved: string[] = [];
-      const scope = ProjectGitHub.ProjectGitHubCredentials.of({
-        forDirectory: (cwd) =>
-          Effect.sync(() => {
-            resolved.push(cwd);
-            return Option.some({
-              projectId: ProjectId.make(cwd),
-              account: cwd,
-              repository: "acme/app",
-              token: Redacted.make(`private-${cwd}`),
-              fingerprint: cwd,
-            });
-          }),
-        forProject: () => Effect.succeedNone,
-        forThread: () => Effect.succeedNone,
-        run: () => Effect.die("unused"),
-      });
-      const spawner = ChildProcessSpawner.make((command) =>
-        Effect.sync(() => {
-          assert.isTrue(ChildProcess.isStandardCommand(command));
-          if (ChildProcess.isStandardCommand(command) && command.args[0] !== "config") {
-            const token = command.options.env?.GH_TOKEN;
-            seen.push(Redacted.isRedacted(token) ? Redacted.value(token) : token);
-          }
-          return makeSuccessfulHandle("");
-        }),
-      );
-      const driver = yield* makeGitVcsDriverCore().pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.provideService(ProjectGitHub.ProjectGitHubCredentials, scope),
-      );
-      yield* driver.execute({
-        operation: "test.project",
-        cwd: "/alice",
-        args: ["-c", "fetch.recurseSubmodules=false", "fetch", "origin"],
-      });
-      yield* driver.execute({ operation: "test.project", cwd: "/bob", args: ["push", "origin"] });
-      yield* driver.execute({
-        operation: "test.project",
-        cwd: "/bob",
-        args: ["diff", "--", "fetch"],
-      });
-      assert.deepEqual(resolved, ["/alice", "/bob"]);
-      assert.equal(seen[0], "private-/alice");
-      assert.equal(seen[1], "private-/bob");
-      assert.equal(seen[2], "global");
-    }).pipe(
-      Effect.provideService(HostProcess.Environment, { GH_TOKEN: "global" }),
-      Effect.provide(
-        layerServerConfig.pipe(
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
-      ),
-    ),
-);
-
-it.live(
-  "blocks Git network access when the linked credential is unavailable, even with inherited authentication",
-  () =>
-    Effect.gen(function* () {
-      const process = yield* ProcessRunner.make();
-      const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped();
-      const base = {
-        ...(yield* HostProcess.Environment),
-        GIT_CONFIG_COUNT: "0",
-        LANGUAGE: "C",
-        GIT_CONFIG_PARAMETERS:
-          "'http.https://github.com/.extraheader'='AUTHORIZATION: machine-private'",
-      };
-      const env = {
-        ...base,
-        ...projectGitHubEnvironment(
-          base,
-          { token: "unavailable", repository: null, blocked: true },
-          yield* HostProcess.Platform,
-        ),
-      };
-      const result = yield* process.run({
-        command: "git",
-        args: ["ls-remote", "https://127.0.0.1:1/acme/app.git"],
-        cwd,
-        env,
-      });
-      assert.notEqual(result.code, 0);
-      assert.include(result.stderr, "transport 'https' not allowed");
-    }).pipe(Effect.provide(NodeServices.layer)),
-);
 
 const makeTmpDir = (
   prefix = "git-vcs-driver-test-",
@@ -9594,7 +9495,6 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
                 command.args[0] === "submodule" &&
                 command.args[1] === "update"
               ) {
-                assert.equal(command.options.env?.GH_TOKEN, "private-alice");
                 yield* Deferred.succeed(updateStarted, undefined);
                 yield* Deferred.await(releaseUpdate);
               }
@@ -9603,26 +9503,6 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           );
           const driver = yield* makeGitVcsDriverCore().pipe(
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-            Effect.provideService(
-              ProjectGitHub.ProjectGitHubCredentials,
-              ProjectGitHub.ProjectGitHubCredentials.of({
-                forDirectory: (dir) =>
-                  Effect.succeed(
-                    dir === cwd
-                      ? Option.some({
-                          projectId: ProjectId.make("source"),
-                          account: "alice",
-                          repository: "acme/app",
-                          token: Redacted.make("private-alice"),
-                          fingerprint: "alice",
-                        })
-                      : Option.none(),
-                  ),
-                forProject: () => Effect.succeedNone,
-                forThread: () => Effect.succeedNone,
-                run: () => Effect.die("unused"),
-              }),
-            ),
             Effect.provide(layerServerConfig),
           );
           const finished = yield* Ref.make<ReadonlyArray<{ ok: boolean; detail: string | null }>>(

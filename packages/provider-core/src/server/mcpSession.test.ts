@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { withAgentDeviceEnvironment, withProjectGitHubEnvironment } from "./mcpSession.ts";
+import { withAgentDeviceEnvironment } from "./mcpSession.ts";
 
 describe("device CLI environment", () => {
   it("preserves provider credentials and commands while routing devices to the owned daemon", () => {
@@ -21,26 +21,4 @@ describe("device CLI environment", () => {
       AGENT_DEVICE_DAEMON_AUTH_TOKEN: "fixture-device",
     });
   });
-});
-
-it("isolates project CLI credentials and restores the provider environment when unlinked", () => {
-  const base = { GH_TOKEN: "global", PATH: "/provider/bin", GIT_CONFIG_COUNT: "0" };
-  const alice = withProjectGitHubEnvironment(
-    base,
-    { projectGitHub: { token: "private-alice", repository: "alice/app", fingerprint: "alice" } },
-    "linux",
-  );
-  const bob = withProjectGitHubEnvironment(
-    base,
-    { projectGitHub: { token: "private-bob", repository: "bob/app", fingerprint: "bob" } },
-    "linux",
-  );
-  expect(alice.GH_TOKEN).toBe("private-alice");
-  expect(bob.GH_TOKEN).toBe("private-bob");
-  expect(alice.GH_REPO).toBe("alice/app");
-  expect(withProjectGitHubEnvironment(base, { projectGitHub: null }, "linux").GH_TOKEN).toBe(
-    "global",
-  );
-  expect(base.GH_TOKEN).toBe("global");
-  expect(withProjectGitHubEnvironment(base, undefined, "linux")).toBe(base);
 });

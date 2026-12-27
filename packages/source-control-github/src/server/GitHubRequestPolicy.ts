@@ -17,7 +17,6 @@ import * as Result from "effect/Result";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
-import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 
 const DEFAULT_TIMEOUT = Duration.seconds(30);
 /** GitHub's secondary limits penalize concurrent bursts. */
@@ -74,14 +73,11 @@ export class GitHubApiAuthenticationError extends Schema.TaggedError<GitHubApiAu
   {
     host: Schema.String,
     operation: Schema.String,
-    projectAccount: Schema.optionalKey(Schema.String),
     /** The source of the refused credential, when known. */
     credential: Schema.optionalKey(GitHubCredentials.GitHubCredentialSource),
   },
 ) {
   override get message(): string {
-    if (this.projectAccount !== undefined)
-      return `GitHub refused the project credential for ${this.projectAccount}. Reconnect GitHub in this project's settings.`;
     return refusedCredentialMessage(this.host, this.credential);
   }
 }
@@ -409,17 +405,9 @@ export const make = Effect.gen(function* () {
     explicitRepository: string | null | undefined,
   ) {
     const pinned = yield* PinnedGitHubCredential;
-    const project = yield* SourceControlHost.ProjectCredential;
     if (pinned !== null) {
-      if (
-        pinned.host !== host ||
-        (project?.host === host && pinned.credentialFingerprint !== project.fingerprint)
-      ) {
-        return yield* new GitHubApiAuthenticationError({
-          host,
-          operation: "credential",
-          ...(project?.host === host ? { projectAccount: project.account } : {}),
-        });
+      if (pinned.host !== host) {
+        return yield* new GitHubApiAuthenticationError({ host, operation: "credential" });
       }
       return {
         token: pinned.token,
@@ -428,13 +416,6 @@ export const make = Effect.gen(function* () {
         fromApp: false,
       } satisfies ChosenCredential;
     }
-    if (project !== null && project.host === host)
-      return {
-        token: project.token,
-        fingerprint: project.fingerprint,
-        source: "settings" as const,
-        fromApp: false,
-      } satisfies ChosenCredential;
     const selected = yield* GitHubCredentialRepository;
     const scoped = selected?.host === host ? selected : null;
     if (explicitRepository == null && scoped?.held !== undefined && !personal) {
@@ -570,13 +551,7 @@ export const make = Effect.gen(function* () {
             ...(retryAt === undefined ? {} : { retryAt }),
           });
         }
-        case "Unauthorized": {
-          const project = yield* SourceControlHost.ProjectCredential;
-          if (project !== null && project.host === host)
-            return yield* new GitHubApiAuthenticationError({
-              ...context,
-              projectAccount: project.account,
-            });
+        case "Unauthorized":
           // The source may hold a newer token than the one that was refused.
           yield* appSignIn.invalidate(host, Redacted.value(held.token));
           yield* credentials.invalidate(host);
@@ -584,7 +559,6 @@ export const make = Effect.gen(function* () {
             ...context,
             ...(held.source === undefined ? {} : { credential: held.source }),
           });
-        }
         case "NotFound":
           return yield* new GitHubApiNotFoundError({
             ...context,

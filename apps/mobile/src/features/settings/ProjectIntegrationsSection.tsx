@@ -3,7 +3,6 @@ import type { MenuAction } from "@react-native-menu/menu";
 import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type ProjectIntegrationAction,
-  type ProjectIntegrations,
   type SupabaseProjectConnection,
 } from "@t3tools/contracts/projectIntegrations";
 import { useRef, useState } from "react";
@@ -25,7 +24,6 @@ interface Target {
 }
 
 const NONE = "__none__";
-const MORE = "__more__";
 
 export function ProjectIntegrationsSection(
   props: Target & { readonly label?: string | undefined },
@@ -83,45 +81,9 @@ export function ProjectIntegrationsSection(
           <ProjectIntegrationSignInRow
             environmentId={props.environmentId}
             projectId={props.projectId}
-            provider="supabase"
             label={Object.keys(config.supabase).length === 0 ? "Supabase" : "Add Supabase"}
             disabled={disabled}
           />
-          {config.github ? (
-            <>
-              <SettingsRow
-                icon="person.crop.circle"
-                leading={<IntegrationMark provider="github" />}
-                label="GitHub"
-                value={config.github.account}
-                disabled={disabled}
-                onPress={() =>
-                  Alert.alert("GitHub", `Signed in as ${config.github!.account}.`, [
-                    {
-                      text: "Unlink",
-                      style: "destructive",
-                      onPress: () => run({ type: "disconnect_github" }),
-                    },
-                    { text: "Cancel", style: "cancel" },
-                  ])
-                }
-              />
-              <GitHubRepositoryRow
-                target={props}
-                github={config.github}
-                disabled={disabled}
-                run={run}
-              />
-            </>
-          ) : (
-            <ProjectIntegrationSignInRow
-              environmentId={props.environmentId}
-              projectId={props.projectId}
-              provider="github"
-              label="GitHub"
-              disabled={disabled}
-            />
-          )}
         </>
       )}
     </SettingsSection>
@@ -200,7 +162,7 @@ function SupabaseConnection({
     <>
       <SettingsRow
         icon="server.rack"
-        leading={<IntegrationMark provider="supabase" />}
+        leading={<IntegrationMark />}
         label={connection.label}
         value={query.error ?? "Supabase"}
         disabled={disabled}
@@ -255,56 +217,10 @@ function SupabaseConnection({
       <ProjectIntegrationSignInRow
         environmentId={target.environmentId}
         projectId={target.projectId}
-        provider="supabase"
         connectionId={id}
         label="Database access"
         disabled={disabled}
       />
     </>
-  );
-}
-
-function GitHubRepositoryRow({
-  target,
-  github,
-  disabled,
-  run,
-}: {
-  readonly target: Target;
-  readonly github: NonNullable<ProjectIntegrations["github"]>;
-  readonly disabled: boolean;
-  readonly run: Run;
-}) {
-  const [page, setPage] = useState(1);
-  const query = useEnvironmentQuery(
-    projectIntegrations.githubCatalog({
-      environmentId: target.environmentId,
-      input: { projectId: target.projectId, page },
-    }),
-  );
-  const nextPage = query.data?.nextPage ?? null;
-  return (
-    <SelectRow
-      label="Repository"
-      value={query.error ?? github.repository ?? "None"}
-      disabled={disabled || query.isPending || query.error !== null}
-      actions={[
-        ...(query.data?.repositories.map((repository) => ({ id: repository, title: repository })) ??
-          []),
-        ...(nextPage ? [{ id: MORE, title: "More repositories…" }] : []),
-      ]}
-      onSelect={(repository) => {
-        if (repository === MORE) {
-          if (nextPage) setPage(nextPage);
-          return;
-        }
-        run({
-          type: "connect_github",
-          repository,
-          account: github.account,
-          accessToken: github.accessToken,
-        });
-      }}
-    />
   );
 }

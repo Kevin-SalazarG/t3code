@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PullRequestListEntry, PullRequestListResult } from "@t3tools/contracts/pullRequest";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
@@ -167,16 +166,6 @@ describe("mobile PR scan and filters", () => {
   it("resolves authored and author:me per host rather than mixing account identities", () => {
     const rows = [entry(1), entry(2, { host: "enterprise.test" })];
     const viewers = { "github.com": "Octocat", "enterprise.test": "someone-else" };
-    const perProject = { ...viewers, "github.com second-project": "other-account" };
-    expect(
-      filterPullRequestList(
-        [rows[0]!, entry(3, { projectId: "second-project" as ProjectId })],
-        { ...DEFAULT_PR_LIST_CONTROLS, involvement: "authored" },
-        perProject,
-        "",
-        new Set(),
-      ).map((row) => row.number),
-    ).toEqual([1]);
     expect(
       filterPullRequestList(
         rows,

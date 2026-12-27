@@ -18,7 +18,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as IntegrationStore from "./ProjectIntegrationStore.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 export const OAuthSession = Schema.Struct({
-  provider: Schema.Literals(["supabase", "github"]),
+  provider: Schema.Literal("supabase"),
   clientId: Schema.String,
   clientSecret: Schema.String,
   accessToken: Schema.String,
@@ -38,8 +38,7 @@ export class ProjectIntegrationCredentials extends Context.Service<
   {
     readonly accessToken: (
       projectId: ProjectId,
-      provider: "supabase" | "github",
-      connectionId?: string,
+      connectionId: string,
     ) => Effect.Effect<string, ProjectIntegrationsError>;
   }
 >()("t3/project/ProjectIntegrationCredentials") {}
@@ -60,7 +59,6 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => new ProjectIntegrationsError({ code: "persistence" })),
     );
     return {
-      project: project.value,
       settings: current,
       config: current.projectIntegrations[projectId] ?? EMPTY_PROJECT_INTEGRATIONS,
     };
@@ -92,29 +90,24 @@ const make = Effect.gen(function* () {
   const postForm = (
     url: string,
     values: Record<string, string>,
-    client?: { readonly clientId: string; readonly clientSecret: string },
-  ) => {
-    const request = HttpClientRequest.post(url).pipe(HttpClientRequest.bodyUrlParams(values));
-    return client
-      ? request.pipe(
-          HttpClientRequest.setHeader(
-            "Authorization",
-            `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString("base64")}`,
-          ),
-        )
-      : request;
-  };
+    client: { readonly clientId: string; readonly clientSecret: string },
+  ) =>
+    HttpClientRequest.post(url).pipe(
+      HttpClientRequest.bodyUrlParams(values),
+      HttpClientRequest.setHeader(
+        "Authorization",
+        `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString("base64")}`,
+      ),
+    );
   const accessToken = Effect.fn("ProjectIntegrationAuth.accessToken")(function (
     projectId: ProjectId,
-    provider: "supabase" | "github",
-    connectionId?: string,
+    connectionId: string,
   ) {
     return refreshLock.withLock(
-      `${projectId}:${provider}:${connectionId ?? ""}`,
+      `${projectId}:${connectionId}`,
       Effect.gen(function* () {
         const { config } = yield* read(projectId);
-        const connection =
-          provider === "github" ? config.github : config.supabase[connectionId ?? ""];
+        const connection = config.supabase[connectionId];
         if (!connection)
           return yield* new ProjectIntegrationsError({ code: "connection_not_found" });
         const resolve = (value: SettingsSecretValue) =>
@@ -127,24 +120,17 @@ const make = Effect.gen(function* () {
           Effect.mapError(() => new ProjectIntegrationsError({ code: "credentials" })),
         );
         const now = yield* Clock.currentTimeMillis;
-        if (session.provider !== provider)
-          return yield* new ProjectIntegrationsError({ code: "credentials" });
         if (session.expiresAt > now + 60_000) return session.accessToken;
         if (!session.refreshToken)
           return yield* new ProjectIntegrationsError({ code: "credentials" });
-        const url =
-          provider === "supabase"
-            ? "https://api.supabase.com/v1/oauth/token"
-            : "https://github.com/login/oauth/access_token";
         const tokens = yield* request(
           postForm(
-            url,
+            "https://api.supabase.com/v1/oauth/token",
             {
               grant_type: "refresh_token",
               refresh_token: session.refreshToken,
-              ...(provider === "github" ? { client_id: session.clientId } : {}),
             },
-            provider === "supabase" ? session : undefined,
+            session,
           ).pipe(HttpClientRequest.setHeader("Accept", "application/json")),
           OAuthTokens,
         );
@@ -156,19 +142,13 @@ const make = Effect.gen(function* () {
         }).pipe(Effect.mapError(() => new ProjectIntegrationsError({ code: "persistence" })));
         yield* store.modify(projectId, (latest) =>
           Effect.gen(function* () {
-            const current =
-              provider === "github" ? latest.github : latest.supabase[connectionId ?? ""];
+            const current = latest.supabase[connectionId];
             if (!current?.oauthSession || (yield* resolve(current.oauthSession)) !== encoded)
               return yield* new ProjectIntegrationsError({ code: "credentials" });
-            return provider === "github"
-              ? { ...latest, github: { ...latest.github!, oauthSession } }
-              : {
-                  ...latest,
-                  supabase: {
-                    ...latest.supabase,
-                    [connectionId!]: { ...latest.supabase[connectionId!]!, oauthSession },
-                  },
-                };
+            return {
+              ...latest,
+              supabase: { ...latest.supabase, [connectionId]: { ...current, oauthSession } },
+            };
           }),
         );
         return tokens.access_token;

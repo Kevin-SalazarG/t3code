@@ -10,7 +10,6 @@ import * as Schema from "effect/Schema";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubRest from "./GitHubRest.ts";
-import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 
 const Installations = Schema.fromJsonString(
   Schema.Struct({
@@ -204,8 +203,6 @@ export const make = Effect.gen(function* () {
   const credentialFor: GitHubAppAccess["Service"]["credentialFor"] = Effect.fn(
     "GitHubAppAccess.credentialFor",
   )(function* (host, repository) {
-    const project = yield* SourceControlHost.ProjectCredential;
-    if (project?.host === host) return yield* api.credential(host);
     // Pinned work cannot be handed on, so only confirmed app access keeps the app credential.
     if ((yield* coverageFor(host, repository)) === "covered") {
       return yield* api.credential(host, { repository });

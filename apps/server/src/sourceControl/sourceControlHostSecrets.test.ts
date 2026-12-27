@@ -138,15 +138,9 @@ it.effect("reads a collected reference again once it is invalidated", () =>
             branch: null,
           },
         },
-        github: {
-          account: "developer",
-          repository: "acme/app",
-          accessToken: source("project-github#token"),
-        },
       },
     };
     cache.set("supabase#token", "stale");
-    cache.set("project-github#token", "stale");
     const simlockDeviceHosts = [
       {
         kind: "simlock" as const,
@@ -188,7 +182,6 @@ it.effect("reads a collected reference again once it is invalidated", () =>
     assert.isFalse(cache.has("voice#key"));
     assert.isFalse(cache.has("expo#token"));
     assert.isFalse(cache.has("supabase#token"));
-    assert.isFalse(cache.has("project-github#token"));
     assert.isFalse(cache.has("simlock#token"));
     assert.deepEqual((yield* read()).bitbucket, {
       email: "me@example.test",

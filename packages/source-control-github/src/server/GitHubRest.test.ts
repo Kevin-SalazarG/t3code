@@ -30,7 +30,7 @@ import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
-import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubHttpClient from "./GitHubHttpClient.ts";
@@ -505,48 +505,6 @@ describe("GitHubRest", () => {
     },
   );
 
-  it.effect("pins concurrent project requests without falling back to global credentials", () => {
-    const fixture = harness((request) =>
-      request.url.endsWith("/refused") ? json({}, { status: 401 }) : json({ ok: true }),
-    );
-    return Effect.gen(function* () {
-      const api = yield* GitHubRest.GitHubRest;
-      const scoped = (account: string, path: string) =>
-        api.rest({ host: "github.com", operation: "project", path }).pipe(
-          Effect.provideService(SourceControlHost.ProjectCredential, {
-            host: "github.com",
-            account,
-            token: Redacted.make(`project-${account}`),
-            fingerprint: `fingerprint-${account}`,
-          }),
-        );
-      yield* Effect.all([scoped("alice", "user"), scoped("bob", "user")], {
-        concurrency: "unbounded",
-      });
-      expect(fixture.requests.map((request) => request.headers.authorization).sort()).toEqual([
-        "Bearer project-alice",
-        "Bearer project-bob",
-      ]);
-      const crossed = yield* scoped("alice", "user").pipe(
-        Effect.provideService(GitHubRequestPolicy.PinnedGitHubCredential, {
-          host: "github.com",
-          token: Redacted.make("project-bob"),
-          credentialFingerprint: "fingerprint-bob",
-        }),
-        Effect.flip,
-      );
-      expect(crossed._tag).toBe("GitHubApiAuthenticationError");
-      expect(fixture.requests).toHaveLength(2);
-      const refusal = yield* scoped("alice", "refused").pipe(Effect.flip);
-      expect(refusal._tag).toBe("GitHubApiAuthenticationError");
-      expect(refusal.message).toContain("project");
-      expect(refusal.message).not.toContain("gh auth login");
-      expect(fixture.credentialReads()).toBe(0);
-      expect(fixture.invalidations()).toBe(0);
-      yield* api.rest({ host: "github.com", operation: "global", path: "user" });
-      expect(fixture.requests.at(-1)?.headers.authorization).toBe("Bearer first");
-    }).pipe(Effect.provide(fixture.layer));
-  });
   it.effect("traces the operation, path and quota, never the query string or the token", () => {
     const spans: Array<Tracer.NativeSpan> = [];
     const tracer = Tracer.make({

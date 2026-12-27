@@ -1,5 +1,4 @@
 import * as ProjectIntegrations from "../project/ProjectIntegrations.ts";
-import * as ProjectGitHub from "../project/ProjectGitHubCredentials.ts";
 import * as SupabaseDatabase from "../project/SupabaseDatabase.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -319,7 +318,6 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(
     Layer.mergeAll(
       Layer.mock(ProjectIntegrations.ProjectIntegrations)({}),
-      Layer.mock(ProjectGitHub.ProjectGitHubCredentials)({}),
       Layer.mock(SupabaseDatabase.SupabaseDatabase)({}),
     ),
   ),

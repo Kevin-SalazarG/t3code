@@ -98,31 +98,6 @@ describe("visible pull request line-count targets", () => {
   });
 });
 
-describe("pull request involvement filtering", () => {
-  it("does not treat a matching login on another host as the viewer", () => {
-    const mixed = [
-      entry({ number: 1, author: { login: "Bilal", name: null, avatarUrl: null } }),
-      entry({
-        number: 2,
-        provider: SourceControlProviderKind.make("gitlab"),
-        host: "gitlab.com",
-        author: { login: "Bilal", name: null, avatarUrl: null },
-      }),
-    ];
-    expect(
-      filterPullRequestsByInvolvement(mixed, VIEWERS, "authored").map((item) => item.number),
-    ).toEqual([1]);
-    const perProject = { ...VIEWERS, "env-1 github.com p2": "different-account" };
-    const sameHost = [
-      mixed[0]!,
-      entry({ number: 3, projectId: "p2" as ProjectId, author: mixed[0]!.author }),
-    ];
-    expect(
-      filterPullRequestsByInvolvement(sameHost, perProject, "authored").map((item) => item.number),
-    ).toEqual([1]);
-  });
-});
-
 describe("matchesPullRequestFilters", () => {
   it.each([["passing", [1, 4]]] as const)(
     "narrows rows by checks:%s and keeps unknown check state",

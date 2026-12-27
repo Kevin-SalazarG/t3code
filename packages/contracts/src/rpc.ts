@@ -2,8 +2,6 @@ import {
   ProjectIntegrationSignInInput,
   ProjectIntegrationSignInPrompt,
   ProjectIntegrationSignInSession,
-  GitHubIntegrationCatalog,
-  GitHubIntegrationCatalogInput,
 } from "./projectIntegrations.ts";
 import {
   ProjectIntegrations,
@@ -758,7 +756,6 @@ export const WS_METHODS = {
   projectIntegrationsSignIn: "projectIntegrations.signIn",
   projectIntegrationsWaitForSignIn: "projectIntegrations.waitForSignIn",
   projectIntegrationsCancelSignIn: "projectIntegrations.cancelSignIn",
-  projectIntegrationsGithubCatalog: "projectIntegrations.githubCatalog",
   projectIntegrationsGet: "projectIntegrations.get",
   projectIntegrationsUpdate: "projectIntegrations.update",
   projectIntegrationsCatalog: "projectIntegrations.catalog",
@@ -2832,14 +2829,6 @@ const WsProjectIntegrationsCancelSignInRpc = Rpc.make(WS_METHODS.projectIntegrat
   payload: ProjectIntegrationSignInSession,
   error: ProjectIntegrationsRpcError,
 });
-const WsProjectIntegrationsGithubCatalogRpc = Rpc.make(
-  WS_METHODS.projectIntegrationsGithubCatalog,
-  {
-    payload: GitHubIntegrationCatalogInput,
-    success: GitHubIntegrationCatalog,
-    error: ProjectIntegrationsRpcError,
-  },
-);
 const WsProjectIntegrationsGetRpc = Rpc.make(WS_METHODS.projectIntegrationsGet, {
   payload: ProjectIntegrationsInput,
   success: ProjectIntegrations,
@@ -2879,7 +2868,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectIntegrationsSignInRpc,
   WsProjectIntegrationsWaitForSignInRpc,
   WsProjectIntegrationsCancelSignInRpc,
-  WsProjectIntegrationsGithubCatalogRpc,
   WsProjectIntegrationsGetRpc,
   WsProjectIntegrationsUpdateRpc,
   WsProjectIntegrationsCatalogRpc,

@@ -136,7 +136,6 @@ const RPC_AGGREGATES = {
   [WS_METHODS.projectIntegrationsSignIn]: "projectIntegrations",
   [WS_METHODS.projectIntegrationsWaitForSignIn]: "projectIntegrations",
   [WS_METHODS.projectIntegrationsCancelSignIn]: "projectIntegrations",
-  [WS_METHODS.projectIntegrationsGithubCatalog]: "projectIntegrations",
   [WS_METHODS.projectIntegrationsGet]: "projectIntegrations",
   [WS_METHODS.projectIntegrationsUpdate]: "projectIntegrations",
   [WS_METHODS.projectIntegrationsCatalog]: "projectIntegrations",

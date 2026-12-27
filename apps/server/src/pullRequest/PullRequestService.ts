@@ -1,6 +1,3 @@
-import { bindProjectGitHub } from "../project/bindProjectGitHub.ts";
-import * as Result from "effect/Result";
-import * as ProjectGitHub from "../project/ProjectGitHubCredentials.ts";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import { parseDiffFilePaths } from "@t3tools/source-control-core/server/diffFileRevisions";
 import * as Cache from "effect/Cache";
@@ -947,8 +944,7 @@ const observeRead = Effect.fnUntraced(function* <A, E, R>(read: Effect.Effect<A,
   return { value: yield* read, observedAt };
 });
 
-export const make = Effect.gen(function* () {
-  const projectGitHub = yield* Effect.serviceOption(ProjectGitHub.ProjectGitHubCredentials);
+const make = Effect.gen(function* () {
   const mergedPullRequests = yield* PubSub.sliding<PullRequestMergeEvent>(64);
   const stateChanges = yield* PubSub.sliding<ThreadPullRequestKey>(64);
   const pullRequestRefreshEvents = yield* PubSub.sliding<PullRequestRefreshEvent>(64);
@@ -1228,54 +1224,13 @@ export const make = Effect.gen(function* () {
     return true;
   });
 
-  const projectCredentialPrefix = "project:";
-  const scopedApi = (api: PullRequestProviderApi, scope: string) =>
-    api.kind === "github" &&
-    Option.isSome(projectGitHub) &&
-    scope.startsWith(projectCredentialPrefix)
-      ? bindProjectGitHub(
-          api,
-          projectGitHub.value,
-          (error) =>
-            new PullRequestProviderError({
-              provider: api.kind,
-              operation: "projectCredential",
-              reason: "unauthenticated",
-              detail: error.message,
-            }),
-          undefined,
-          { expected: scope.slice(projectCredentialPrefix.length) },
-        )
-      : api;
-
-  const withCredentialScope = (project: Omit<SupportedProject, "credentialScope">) =>
-    Effect.gen(function* () {
-      if (
-        project.kind === "github" &&
-        project.host === "github.com" &&
-        Option.isSome(projectGitHub)
-      ) {
-        const binding = yield* projectGitHub.value
-          .forProject(project.project.id)
-          .pipe(Effect.result);
-        const scope = Result.isFailure(binding)
-          ? `unavailable:${project.project.id}`
-          : Option.map(binding.success, (value) => value.fingerprint).pipe(Option.getOrUndefined);
-        if (scope !== undefined) {
-          const credentialScope = projectCredentialPrefix + scope;
-          return {
-            ...project,
-            api: scopedApi(project.api, credentialScope),
-            credentialScope,
-          };
-        }
-      }
-      const credentialScope = yield* (
-        project.api.credentialScope?.({ host: project.host, repository: project.repository }) ??
-        Effect.succeed("")
-      );
-      return { ...project, credentialScope };
-    });
+  const withCredentialScope = (
+    project: Omit<SupportedProject, "credentialScope">,
+  ): Effect.Effect<SupportedProject> =>
+    (
+      project.api.credentialScope?.({ host: project.host, repository: project.repository }) ??
+      Effect.succeed("")
+    ).pipe(Effect.map((credentialScope) => ({ ...project, credentialScope })));
 
   const readWorkspaceProjects = Effect.fn("PullRequestService.readWorkspaceProjects")(function* (
     filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
@@ -1391,9 +1346,9 @@ export const make = Effect.gen(function* () {
           projectRepos.push(repoEntry);
         }
       }
+      if (seen.has(key)) continue;
+      seen.add(key);
       if (api === null) {
-        if (seen.has(key)) continue;
-        seen.add(key);
         const counted = unimplemented.get(host);
         if (counted === undefined) unimplemented.set(host, { kind, projectCount: 1 });
         else counted.projectCount += 1;
@@ -1472,19 +1427,7 @@ export const make = Effect.gen(function* () {
       projects: expanded,
       supported: yield* Effect.forEach(supported, withCredentialScope, {
         concurrency: REPOSITORY_CONCURRENCY,
-      }).pipe(
-        Effect.map((scoped) => {
-          const keys = new Set<string>();
-          return scoped.flatMap((project) => {
-            const key = project.credentialScope.startsWith(projectCredentialPrefix)
-              ? `${project.cursorKey} ${project.project.id}`
-              : project.cursorKey;
-            if (keys.has(key)) return [];
-            keys.add(key);
-            return [{ ...project, cursorKey: key }];
-          });
-        }),
-      ),
+      }),
       unimplemented,
       viewerRoots,
       refinedProjectIdsByHost,
@@ -1516,17 +1459,6 @@ export const make = Effect.gen(function* () {
               detail: "The change request does not belong to the selected project.",
             }),
           );
-        }
-        if (own?.host === host && own.credentialScope.startsWith(projectCredentialPrefix)) {
-          return Effect.succeed({
-            ...own,
-            repository,
-            repositoryKey: null,
-            remote: sourceControlDefinitions.repositoryKeyFromRemote(
-              `https://${host}/${repository}`,
-            ),
-            cursorKey: `${listCursorKey(host, repository)} ${own.project.id}`,
-          });
         }
         const referenceKey = `${host}/${repository}`.toLowerCase();
         const repositoryKey = sourceControlDefinitions.canonicalRepositoryKey(referenceKey);
@@ -1734,7 +1666,7 @@ export const make = Effect.gen(function* () {
           if (registered === null) {
             return Effect.die(new Error(`Missing pull request provider: ${kind}`));
           }
-          const api = withRateLimitBackoff(scopedApi(registered, scope), host, rateLimits, {
+          const api = withRateLimitBackoff(registered, host, rateLimits, {
             viewerAllowsPause: allowPaused,
           });
           return Effect.firstSuccessOf(
@@ -1794,8 +1726,7 @@ export const make = Effect.gen(function* () {
           const { host, api, credentialScope: scope } = forAccount[0]!;
           // Include deduplicated checkouts too; one unreadable worktree must not mark the whole host signed out.
           const roots =
-            (scope === "" ? viewerRoots.get(host) : undefined) ??
-            forAccount.map(({ project }) => project.workspaceRoot);
+            viewerRoots.get(host) ?? forAccount.map(({ project }) => project.workspaceRoot);
           // A scoped provider names the account of the repository it is asked about.
           const repository =
             scope === "" ? null : forAccount.map((project) => project.repository).toSorted()[0]!;

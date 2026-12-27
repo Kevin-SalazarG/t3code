@@ -1,7 +1,3 @@
-import { readGitHubGitConfig } from "../project/GitHubGitConfig.ts";
-import { projectGitHubEnvironment } from "@t3tools/shared/projectGitHubEnvironment";
-import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-import * as Redacted from "effect/Redacted";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -190,7 +186,6 @@ export const gitConfigEnv = (
  * A project can contain a fake bare repository whose config runs commands such as `core.fsmonitor`.
  * Require `--git-dir` or `GIT_DIR` to open bare repositories; Git before 2.38 ignores this setting.
  */
-
 export const explicitBareRepositoryEnv = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) =>
   gitConfigEnv(env, "safe.bareRepository", "explicit", platform);
 
@@ -327,27 +322,6 @@ export const make = Effect.gen(function* () {
     baseError: VcsProcessErrorContext,
   ) {
     let failedExit = false;
-    const project = yield* SourceControlHost.ProjectCredential;
-    const gitConfig =
-      project !== null && ["git", "gh"].includes(input.command)
-        ? yield* readGitHubGitConfig(processRunner, input.cwd, {
-            ...process.env,
-            ...input.env,
-            ...explicitBareRepositoryEnv({ ...process.env, ...input.env }, hostPlatform),
-          }).pipe(Effect.mapError((cause) => new VcsProcessSpawnError({ ...baseError, cause })))
-        : { headerKeys: [], sshPrefixes: [] };
-    const projectEnv =
-      project !== null && ["git", "gh"].includes(input.command)
-        ? projectGitHubEnvironment(
-            { ...process.env, ...input.env },
-            {
-              token: Redacted.value(project.token),
-              repository: project.repository ?? null,
-              ...gitConfig,
-            },
-            hostPlatform,
-          )
-        : {};
     const execution = processRunner
       .run({
         command: input.command,
@@ -376,8 +350,7 @@ export const make = Effect.gen(function* () {
               }
             : {}),
           ...input.env,
-          ...projectEnv,
-          ...serverGitConfigEnv({ ...process.env, ...input.env, ...projectEnv }, hostPlatform),
+          ...serverGitConfigEnv({ ...process.env, ...input.env }, hostPlatform),
           ...(input.command === "git" && Option.isSome(baseDir)
             ? ceilingDirectoriesEnv({ ...process.env, ...input.env }, baseDir.value, hostPlatform)
             : {}),

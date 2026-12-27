@@ -304,7 +304,7 @@ export function filterPullRequestList<
       return false;
     const viewerKey = entry.environmentId ? `${entry.environmentId} ${entry.host}` : entry.host;
     // A row read as another account on its host names that account.
-    const viewer = entry.viewer ?? viewers[`${viewerKey} ${entry.projectId}`] ?? viewers[viewerKey];
+    const viewer = entry.viewer ?? viewers[viewerKey];
     if (controls.involvement === "reviewing" && !entry.viewerReviewRequested) return false;
     if (
       controls.involvement === "authored" &&

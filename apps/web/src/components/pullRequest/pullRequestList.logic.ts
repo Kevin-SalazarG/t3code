@@ -285,13 +285,7 @@ export function pullRequestEntryViewer(
   entry: ScopedEntry,
   viewers: PullRequestViewers,
 ): string | null {
-  const key = `${entry.host} ${entry.projectId}`;
-  return normalize(
-    entry.viewer ??
-      viewers[entry.environmentId ? `${entry.environmentId} ${key}` : key] ??
-      viewers[pullRequestViewerKey(entry)] ??
-      viewers[entry.host],
-  );
+  return normalize(entry.viewer ?? viewers[pullRequestViewerKey(entry)] ?? viewers[entry.host]);
 }
 
 function isAuthoredByViewer(entry: ScopedEntry, viewers: PullRequestViewers): boolean {

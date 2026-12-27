@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import { type ProjectIntegrationSignInPrompt } from "@t3tools/contracts/projectIntegrations";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { supabaseIcon } from "@t3tools/client-runtime/state/project-integrations";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
@@ -16,12 +15,10 @@ import { SettingsRow } from "./components/SettingsRow";
 const failureMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Sign-in did not complete.";
 
-const githubIcon = sourceControlClients.get("github").icon;
-
-export function IntegrationMark(props: { readonly provider: "supabase" | "github" }) {
+export function IntegrationMark() {
   return (
     <SourceControlIcon
-      icon={props.provider === "supabase" ? supabaseIcon : githubIcon}
+      icon={supabaseIcon}
       size={Platform.OS === "android" ? 24 : 20}
       colorClassName="accent-icon"
     />
@@ -33,14 +30,12 @@ const openUrl = (url: string) => void Linking.openURL(url).catch(() => undefined
 export function ProjectIntegrationSignInRow({
   environmentId,
   projectId,
-  provider,
   connectionId,
   label,
   disabled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
-  readonly provider: "supabase" | "github";
   readonly connectionId?: string;
   readonly label: string;
   readonly disabled: boolean;
@@ -54,25 +49,20 @@ export function ProjectIntegrationSignInRow({
   // The attempt a pending `wait` belongs to; a cancel or a newer attempt makes its outcome stale.
   const attempt = useRef<ProjectIntegrationSignInPrompt | null>(null);
   const [pending, setPending] = useState<ProjectIntegrationSignInPrompt | "starting" | null>(null);
-  const name = provider === "supabase" ? "Supabase" : "GitHub";
 
   const showPrompt = (prompt: ProjectIntegrationSignInPrompt) =>
-    Alert.alert(
-      prompt.userCode ?? `Sign in with ${name}`,
-      `Finish signing in to ${name} in your browser.`,
-      [
-        {
-          text: "Cancel",
-          style: "cancel",
-          onPress: () => {
-            attempt.current = null;
-            setPending(null);
-            void cancel({ environmentId, input: { projectId, id: prompt.id } });
-          },
+    Alert.alert("Sign in with Supabase", "Finish signing in to Supabase in your browser.", [
+      {
+        text: "Cancel",
+        style: "cancel",
+        onPress: () => {
+          attempt.current = null;
+          setPending(null);
+          void cancel({ environmentId, input: { projectId, id: prompt.id } });
         },
-        { text: `Open ${name}`, onPress: () => openUrl(prompt.url) },
-      ],
-    );
+      },
+      { text: "Open Supabase", onPress: () => openUrl(prompt.url) },
+    ]);
 
   const signIn = async () => {
     if (!baseUrl) return;
@@ -81,7 +71,6 @@ export function ProjectIntegrationSignInRow({
       environmentId,
       input: {
         projectId,
-        provider,
         ...(connectionId === undefined ? {} : { connectionId }),
         redirectUri: new URL(
           "api/project-integrations/oauth/callback",
@@ -110,13 +99,13 @@ export function ProjectIntegrationSignInRow({
   return (
     <SettingsRow
       icon="person.crop.circle"
-      leading={<IntegrationMark provider={provider} />}
+      leading={<IntegrationMark />}
       label={label}
       value={
         pending === "starting"
           ? "Starting…"
           : pending !== null
-            ? (pending.userCode ?? "Waiting…")
+            ? "Waiting…"
             : connectionId === undefined
               ? "Sign in"
               : "Reconnect"
