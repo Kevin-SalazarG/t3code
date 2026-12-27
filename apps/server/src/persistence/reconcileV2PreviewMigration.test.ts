@@ -26,29 +26,30 @@ const seedPreview = Effect.gen(function* () {
 });
 
 describe("V2 preview upgrade", () => {
-  it.effect("upgrades an existing Garrs installation without changing its migration history", () =>
+  it.effect("drops the retired tables and keeps the rest of the migration history", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 134 });
-      const history = yield* sql`
-        SELECT migration_id, name, created_at FROM effect_sql_migrations ORDER BY migration_id
+      yield* runMigrations({ toMigrationInclusive: 191 });
+      yield* sql`CREATE TABLE garrs_threads (thread_id TEXT PRIMARY KEY)`;
+      yield* sql`CREATE INDEX garrs_threads_project ON garrs_threads (thread_id)`;
+      yield* sql`INSERT INTO garrs_threads VALUES ('thread')`;
+      const schema = sql`
+        SELECT name FROM sqlite_master WHERE name NOT LIKE '%garrs%' ORDER BY name
+      `;
+      const before = yield* schema;
+      assert.deepStrictEqual(yield* runMigrations(), [[192, "DropRetiredTables"]]);
+      assert.deepStrictEqual(yield* schema, before);
+      assert.deepStrictEqual(
+        yield* sql`SELECT name FROM sqlite_master WHERE name LIKE '%garrs%'`,
+        [],
+      );
+      const history = yield* sql<{ readonly migration_id: number; readonly name: string }>`
+        SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id
       `;
       assert.deepStrictEqual(
-        yield* runMigrations(),
-        migrationManifest.filter(([id]) => id > 134),
+        history.map((row) => [row.migration_id, row.name] as const),
+        migrationManifest,
       );
-      assert.deepStrictEqual(
-        yield* sql`
-          SELECT migration_id, name, created_at FROM effect_sql_migrations
-          WHERE migration_id <= 134 ORDER BY migration_id
-        `,
-        history,
-      );
-      assert.deepStrictEqual(
-        yield* sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'garrs_threads'`,
-        [{ name: "garrs_threads" }],
-      );
-      assert.deepStrictEqual(yield* runMigrations(), []);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

@@ -35,7 +35,6 @@ export type SettingsPath =
   | "/settings/browser"
   | "/settings/devices"
   | "/settings/scheduled-tasks"
-  | "/settings/garrs"
   | "/settings/source-control"
   | "/settings/worktrees"
   | "/settings/connections"
@@ -118,7 +117,6 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
-  "/settings/garrs": msg("Garrs"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
@@ -171,7 +169,6 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/browser",
       "/settings/devices",
       "/settings/scheduled-tasks",
-      "/settings/garrs",
     ],
   },
   {
@@ -1847,20 +1844,6 @@ const SETTINGS_SEARCH_ITEMS = [
     secretProvidersOnly: true,
   },
   {
-    id: "garrs-team",
-    title: msg("Garrs agent team"),
-    to: "/settings/garrs",
-    searchTerms: [
-      "garras team agents multi-agent models preferences selection accounts quota fallback limits review autonomy",
-    ],
-  },
-  {
-    id: "garrs-usage",
-    title: msg("Garrs usage"),
-    to: "/settings/garrs",
-    searchTerms: ["tokens attempts csv export cost"],
-  },
-  {
     id: "archive",
     title: msg("Archived threads"),
     to: "/settings/archived",
@@ -1892,7 +1875,6 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/access": "connections",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
-  "/settings/garrs": null,
   "/settings/tools": null,
   "/settings/maintenance": null,
   "/settings/labs": null,

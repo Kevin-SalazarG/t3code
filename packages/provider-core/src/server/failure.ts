@@ -115,14 +115,6 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
   attachment_unreadable: "an attachment could not be read",
 };
 
-const SAFE_GARRS_MCP_FAILURES = new Set([
-  "Garrs cannot start with external or unverifiable MCP configuration. Disable external MCP servers for this session.",
-  "Garrs cannot start while an external MCP server is available to the thread.",
-  "Garrs requires the T3 MCP server.",
-  "Garrs could not verify the complete MCP server list.",
-  "Garrs could not verify its T3 MCP server.",
-]);
-
 /**
  * Failure codes of a provider process that ended by itself. The Claude SDK names the first two;
  * `makeProviderFailure` gives the last to an ACP or Codex process exit that has no code.
@@ -250,13 +242,6 @@ function curatedCauseMessages(cause: unknown): {
             category: categoryMessage(),
             code: "process_exited",
           };
-        }
-        case "CodexGarrsMcpSafetyError": {
-          const safeReason = (cause as Record<string, unknown>).reason;
-          if (typeof safeReason === "string" && SAFE_GARRS_MCP_FAILURES.has(safeReason)) {
-            return { known: safeReason, category: categoryMessage() };
-          }
-          break;
         }
         // ACP reserves -32000 for auth_required; the agent's own text is not shown.
         case "AcpRequestError": {

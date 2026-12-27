@@ -40,23 +40,6 @@ Check that the case builds with `--dry-run --case <id>`. Then run it on the text
 
 The harness templates do not advertise an external Supabase MCP. The incident replay begins after its first OAuth failure, so it measures recovery and T3-versus-CLI selection, not the original choice of external MCP.
 
-## Garrs cases
-
-`cases/garrs.ndjson` covers read-only diagnosis, delegation, delivery with evidence,
-bounded temporary helpers and work involving multiple projects. It also checks
-that unavailable project context blocks cross-project writes without claiming completion.
-Authorized blocker recovery checks that Garras resumes the existing plan and completed
-results within its original scope and budget, without another planning cycle or permission
-request. Pending-stop recovery records continuation once and then waits for the server.
-`setup.garrsRole: "garras"` uses the coordinator text from `GarrsInstructions.ts`;
-`"botas"` and `"kex"` use the real member instructions for synthetic read-only tasks. All
-use the default team configuration, and the
-advertised `garrs` schema comes from the server toolkit. Claude receives that
-text through its query options. The Codex replay places the same text in a
-developer message, which approximates its application-context transport. The
-tool results are scripted: these cases measure model decisions, not actual
-agent execution, persistence, or provider permissions.
-
 ## Pull request diff cases
 
 `cases/pull-request-diffs.ndjson` checks that an agent finds what matters in a PR's diff through `pull_request_read`, without paying for the whole patch. Compare designs with `--diff-design`: `current` is this checkout's, `inline` returns the whole patch, `files` only the changed files, and `file` always saves the patch to a file.

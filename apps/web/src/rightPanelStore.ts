@@ -31,7 +31,6 @@ const RIGHT_PANEL_KINDS = [
   "pull-requests",
   "subagents",
   "issue",
-  "garrs",
   "thread",
   "linked-thread",
   "workflow-run",
@@ -94,7 +93,6 @@ export type RightPanelSurface =
       detailTab?: PullRequestDetailTab;
     }
   | { id: "pull-requests"; kind: "pull-requests" }
-  | { id: "garrs"; kind: "garrs" }
   | { id: "subagents"; kind: "subagents" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
@@ -362,8 +360,6 @@ const singletonSurface = (
       return { id: "files", kind };
     case "pull-requests":
       return { id: "pull-requests", kind };
-    case "garrs":
-      return { id: "garrs", kind };
     case "subagents":
       return { id: "subagents", kind };
     case "device":

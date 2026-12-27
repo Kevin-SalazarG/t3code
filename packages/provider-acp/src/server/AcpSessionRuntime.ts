@@ -1,4 +1,3 @@
-import { type AcpOsSandbox, wrapCommandForOsSandbox } from "./osSandbox.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -108,8 +107,6 @@ export interface AcpSessionRuntimeOptions {
   /** Authenticate before opening: Antigravity selects its credential source from the method. */
   readonly authenticateEagerly?: boolean;
   readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
-  /** Confine the agent process tree's filesystem writes; spawning fails when unavailable. */
-  readonly osSandbox?: AcpOsSandbox;
   /** Sent on every session/new, load, resume and fork; omitting them clears an agent's stored roots. */
   readonly additionalDirectories?: ReadonlyArray<string>;
   /** The thread's other folders, sent the same way when the agent advertises the capability. */
@@ -280,8 +277,6 @@ export class AcpSessionRuntime extends Context.Service<
       },
     ) => Effect.Effect<EffectAcpSchema.PromptResponse, EffectAcpErrors.AcpError>;
     readonly cancel: Effect.Effect<void, EffectAcpErrors.AcpError>;
-    /** The confinement this process was spawned under. */
-    readonly osSandbox?: AcpOsSandbox;
     readonly setMode: (
       modeId: string,
     ) => Effect.Effect<EffectAcpSchema.SetSessionModeResponse, EffectAcpErrors.AcpError>;
@@ -509,7 +504,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       ),
     );
 
-  const resolvedSpawnCommand =
+  const spawnCommand =
     options.spawn.shell === false
       ? { command: options.spawn.command, args: options.spawn.args, shell: false }
       : yield* resolveSpawnCommand(options.spawn.command, options.spawn.args, {
@@ -519,29 +514,6 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
   const commandLookupEnv = spawnExtendsEnv(options.spawn)
     ? { ...process.env, ...options.spawn.env }
     : (options.spawn.env ?? {});
-  const osSandbox = options.osSandbox;
-  const sandboxPlatform = yield* HostProcess.Platform;
-  const spawnCommand =
-    osSandbox === undefined
-      ? resolvedSpawnCommand
-      : yield* Effect.try({
-          try: () => {
-            if (resolvedSpawnCommand.shell) throw new Error("Shell launches cannot be confined.");
-            return {
-              ...wrapCommandForOsSandbox({
-                sandbox: osSandbox,
-                home: homeDirectory,
-                platform: sandboxPlatform,
-                command: resolvedSpawnCommand.command,
-                args: resolvedSpawnCommand.args,
-                env: commandLookupEnv,
-              }),
-              shell: false,
-            };
-          },
-          catch: (cause) =>
-            new EffectAcpErrors.AcpSpawnError({ command: options.spawn.command, cause }),
-        });
   const agentScope = yield* AgentScope;
   const scopedLaunch = yield* agentScope.wrap({
     command: spawnCommand.command,
@@ -1745,7 +1717,6 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       ),
     notify: (method, payload) =>
       ensureConnected.pipe(Effect.andThen(acp.raw.notify(method, payload))),
-    ...(osSandbox === undefined ? {} : { osSandbox }),
   } satisfies AcpSessionRuntime["Service"];
 });
 

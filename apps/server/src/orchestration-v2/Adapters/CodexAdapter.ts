@@ -21,11 +21,6 @@ import {
   PROMPT_SUGGESTION_INSTRUCTION,
 } from "@t3tools/provider-core/server/promptSuggestion";
 import {
-  hasGarrsMcpTool,
-  isUnsafeGarrsMcpServer,
-  unsafeConfiguredMcpServers,
-} from "./GarrsMcpSafety.ts";
-import {
   mcpToolPresentation,
   type McpToolPresentation,
 } from "../../provider/CodexToolPresentation.ts";
@@ -181,10 +176,7 @@ import {
   codexDecodedAudioBytes,
   isCodexAudio,
 } from "../../provider/CodexAudio.ts";
-import {
-  buildCodexAdditionalContext,
-  CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
-} from "../../provider/CodexDeveloperInstructions.ts";
+import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
 import {
   describeMcpElicitation,
   persistableCodexMcpTool,
@@ -879,33 +871,6 @@ const isProviderAdapterRuntimeRequestResponseError = Schema.is(
   ProviderAdapter.ProviderAdapterRuntimeRequestResponseError,
 );
 
-/** Split server-owned thread instructions into entries under Codex's per-value cap. */
-function codexThreadInstructionsContext(
-  instructions: string | undefined,
-): Record<string, CodexSchema.V2AdditionalContextEntry> | undefined {
-  if (instructions === undefined || instructions.trim().length === 0) return undefined;
-  const chunks: Array<string> = [];
-  let current = "";
-  let bytes = 0;
-  for (const character of instructions) {
-    const size = Buffer.byteLength(character, "utf8");
-    if (bytes + size > CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES) {
-      chunks.push(current);
-      current = "";
-      bytes = 0;
-    }
-    current += character;
-    bytes += size;
-  }
-  if (current.length > 0) chunks.push(current);
-  return Object.fromEntries(
-    chunks.map((value, index) => [
-      `t3_code_thread_${String(index + 1).padStart(2, "0")}`,
-      { kind: "application" as const, value },
-    ]),
-  );
-}
-
 function codexRuntimeModeTurnDefaults(runtimeMode: RuntimeMode): {
   readonly approvalPolicy: CodexSchema.V2AskForApproval;
   readonly approvalsReviewer: CodexSchema.V2ApprovalsReviewer;
@@ -1113,7 +1078,6 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
             },
           )
         : undefined;
-    const threadContext = codexThreadInstructionsContext(input.runtimePolicy.instructions);
     // Its own entry, so the folder list reaches the model without T3 Code's MCP tools too.
     const workspaceInstructions = buildWorkspaceInstructions(input.runtimePolicy);
     const workspaceContext =
@@ -1123,10 +1087,9 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
-      threadContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...threadContext, ...appContext };
+        : { ...t3Context, ...workspaceContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -2002,13 +1965,12 @@ function codexMcpServerNames(config: {
   };
 }
 
-export function codexThreadRuntimeParams(input: {
+function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly mcpServerNames?: CodexMcpServerNames;
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterRuntimePolicy;
-  readonly garrsMcpServers?: ReadonlyArray<string>;
   readonly environment?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
   readonly reasoningEffort?: string | undefined;
@@ -2021,14 +1983,12 @@ export function codexThreadRuntimeParams(input: {
   readonly config: Readonly<Record<string, Schema.Json>>;
 } {
   const { mcpSession, threadId } = input;
-  const garrs = input.runtimePolicy?.garrs === true;
   const t3Server =
     mcpSession === undefined
       ? undefined
       : {
           url: mcpSession.endpoint,
           tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
-          ...(garrs ? { enabled: true, tools: { garrs: { approval_mode: "approve" } } } : {}),
           http_headers: { Authorization: mcpSession.authorizationHeader },
         };
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
@@ -2111,39 +2071,21 @@ export function codexThreadRuntimeParams(input: {
                 ]),
             ),
           }),
-      ...(garrs
-        ? {
-            "features.apps": false,
-            "features.plugins": false,
-            "features.hooks": false,
-            "features.multi_agent": false,
-            "features.browser_use": false,
-            "features.browser_use_external": false,
-            "features.computer_use": false,
-            mcp_servers: {
-              ...Object.fromEntries(
-                (input.garrsMcpServers ?? []).map((name) => [name, { enabled: false }]),
-              ),
-              ...(t3Server === undefined ? {} : { "t3-code": t3Server }),
-            },
-          }
-        : {
-            ...mcpServerConfig,
-            // A partial entry for a server Codex has no definition of fails the thread, so only the
-            // names its config defines are switched off.
-            ...Object.fromEntries(
-              (tools.disabledAgentMcpServers ?? [])
-                .filter(
-                  (name) =>
-                    (input.mcpServerNames?.all ?? []).includes(name) &&
-                    !Object.hasOwn(mcpServerConfig, `mcp_servers.${name}`),
-                )
-                .map((name) => [`mcp_servers.${name}.enabled`, false]),
-            ),
-          }),
+      ...mcpServerConfig,
+      // A partial entry for a server Codex has no definition of fails the thread, so only the
+      // names its config defines are switched off.
+      ...Object.fromEntries(
+        (tools.disabledAgentMcpServers ?? [])
+          .filter(
+            (name) =>
+              (input.mcpServerNames?.all ?? []).includes(name) &&
+              !Object.hasOwn(mcpServerConfig, `mcp_servers.${name}`),
+          )
+          .map((name) => [`mcp_servers.${name}.enabled`, false]),
+      ),
       // Thread config is Codex's session-flags layer, which its skill rules
       // read alongside the user's config.toml; a later name rule wins.
-      ...(garrs || tools.disabledSkills.length === 0
+      ...(tools.disabledSkills.length === 0
         ? {}
         : {
             skills: {
@@ -9586,30 +9528,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           );
         });
 
-        class CodexGarrsMcpSafetyError extends Schema.TaggedError<CodexGarrsMcpSafetyError>()(
-          "CodexGarrsMcpSafetyError",
-          { reason: Schema.String },
-        ) {
-          override get message(): string {
-            return this.reason;
-          }
-        }
-        const verifyGarrsMcpConfig = Effect.fn("CodexAdapterV2.verifyGarrsMcpConfig")(function* (
-          policy: ProviderAdapter.ProviderAdapterRuntimePolicy | undefined,
-        ) {
-          if (policy?.garrs !== true) return [];
-          const response = yield* client.request("config/read", {
-            cwd: policy.cwd,
-            includeLayers: false,
-          });
-          const unsafe = unsafeConfiguredMcpServers(response.config);
-          if (unsafe === null) {
-            return yield* new CodexGarrsMcpSafetyError({
-              reason: "Garrs cannot isolate unverifiable MCP configuration for this thread.",
-            });
-          }
-          return unsafe;
-        });
         /** Completes once the native thread is unloaded; Codex refuses a resume until then. */
         const unsubscribeNativeThread = Effect.fn("CodexAdapter.unsubscribeNativeThread")(
           function* (nativeThreadId: string) {
@@ -9661,41 +9579,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               yield* reportStartupPhase();
             }
             const mcpSession = yield* mcpSessions.read(turnInput.threadId);
-            if (turnInput.runtimePolicy.garrs === true) {
-              if (mcpSession === undefined)
-                return yield* new CodexGarrsMcpSafetyError({
-                  reason: "Garrs requires the T3 MCP server.",
-                });
-              const seen = new Set<string>();
-              let cursor: string | undefined;
-              let foundT3 = false;
-              for (let page = 0; page < 32; page++) {
-                const response = yield* client.request("mcpServerStatus/list", {
-                  threadId,
-                  detail: "toolsAndAuthOnly",
-                  ...(cursor === undefined ? {} : { cursor }),
-                });
-                if (response.data.some(isUnsafeGarrsMcpServer)) {
-                  return yield* new CodexGarrsMcpSafetyError({
-                    reason:
-                      "Garrs cannot start while an external MCP server is available to the thread.",
-                  });
-                }
-                foundT3 ||= response.data.some(hasGarrsMcpTool);
-                const next = response.nextCursor ?? undefined;
-                if (next === undefined) break;
-                if (seen.has(next) || page === 31)
-                  return yield* new CodexGarrsMcpSafetyError({
-                    reason: "Garrs could not verify the complete MCP server list.",
-                  });
-                seen.add(next);
-                cursor = next;
-              }
-              if (!foundT3)
-                return yield* new CodexGarrsMcpSafetyError({
-                  reason: "Garrs could not verify its advertised T3 MCP tool.",
-                });
-            }
             const models = adapterOptions.models === undefined ? [] : yield* adapterOptions.models;
             const config = yield* client
               .request("config/read", { cwd: turnInput.runtimePolicy.cwd, includeLayers: false })
@@ -10475,8 +10358,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             function* (threadInput) {
               yield* rejectIfRetired;
               const nativeThreadId = yield* getNativeThreadId(threadInput.providerThread);
-              yield* ensureInitialized;
-              const garrsMcpServers = yield* verifyGarrsMcpConfig(threadInput.runtimePolicy);
               const appThreadId = threadInput.threadId ?? threadInput.providerThread.appThreadId;
               if (appThreadId != null) appThreadByNativeThread.set(nativeThreadId, appThreadId);
               const mcpServerNames = yield* readMcpServerNames(threadInput.runtimePolicy?.cwd);
@@ -10490,7 +10371,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   mcpToolRefresh: supportsMcpToolRefresh,
                   threadId: appThreadId,
-                  garrsMcpServers,
                   mcpSession: yield* readThreadMcpSession(
                     appThreadId,
                     threadInput.runtimePolicy?.cwd,

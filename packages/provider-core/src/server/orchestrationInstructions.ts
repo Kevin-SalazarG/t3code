@@ -115,8 +115,6 @@ export interface T3AcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
-  /** Server-owned role instructions for this thread, such as a Garrs member's brief. */
-  readonly threadInstructions?: string;
   readonly hasBrowserTools: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
@@ -164,13 +162,12 @@ export function t3AcpPromptWithInstructions(input: {
     input.previousState?.interactionMode === input.state.interactionMode &&
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
-    input.previousState.threadInstructions === input.state.threadInstructions &&
     input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
     input.previousState.toolExposure === input.state.toolExposure
   ) {
     return input.prompt;
   }
-  return `${T3_REQUEST_OPEN}${input.prompt}${T3_REQUEST_CLOSE}${signed([t3AcpInstructions(input.state), input.state.threadInstructions].filter(Boolean).join("\n\n"))}${T3_INSTRUCTIONS_CLOSE}`;
+  return `${T3_REQUEST_OPEN}${input.prompt}${T3_REQUEST_CLOSE}${signed(t3AcpInstructions(input.state))}${T3_INSTRUCTIONS_CLOSE}`;
 }
 
 const T3_PROMPT_START = /^<(?:user_request|t3_code(?:_orchestration)?_instructions)>/;

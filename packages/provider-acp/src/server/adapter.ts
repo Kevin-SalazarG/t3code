@@ -169,7 +169,6 @@ import {
   type T3AcpInstructionState,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
-import type { AcpOsSandbox } from "./osSandbox.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
@@ -308,8 +307,6 @@ export interface AcpAdapterRuntimeInput {
   readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly processEnvironment?: NodeJS.ProcessEnv;
-  /** Flavors must forward this to AcpSessionRuntime; Garrs turns refuse unconfined processes. */
-  readonly osSandbox?: AcpOsSandbox;
   readonly resumeSessionId?: string;
   readonly interruptPromptOnCancel?: boolean;
   readonly sessionMeta?: NonNullable<AcpSessionRuntime.AcpSessionRuntimeOptions["sessionMeta"]>;
@@ -1153,41 +1150,6 @@ function negotiatedCapabilities(
     },
   };
 }
-
-/** Garrs members run confined: read-only roles cannot write their project, writers only their checkout. */
-function acpGarrsOsSandbox(
-  policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
-  t3Home: string,
-): AcpOsSandbox | undefined {
-  if (policy.garrs !== true || policy.cwd === null) return undefined;
-  const type = unknownRecord(policy.sandboxPolicy)?.type;
-  if (type !== "readOnly" && type !== "workspaceWrite") return undefined;
-  const write = type === "workspaceWrite";
-  const unique = (paths: ReadonlyArray<string>) => [...new Set(paths)].toSorted();
-  return {
-    writableRoots: write ? [policy.cwd] : [],
-    protectedRoots: unique([
-      ...(write ? [] : [policy.cwd]),
-      ...(policy.garrsReadRoots ?? []),
-      ...(policy.garrsWriteDenyRoots ?? []),
-      ...(policy.garrsProtectedRoots ?? []),
-    ]),
-    stateRoots: [t3Home],
-  };
-}
-
-/** T3-authored text only, so failure reporting may show it verbatim. */
-export class AcpGarrsIsolationError extends Schema.TaggedError<AcpGarrsIsolationError>()(
-  "AcpGarrsIsolationError",
-  { reason: Schema.String },
-) {
-  override get message(): string {
-    return this.reason;
-  }
-}
-
-const sameOsSandbox = (left: AcpOsSandbox | undefined, right: AcpOsSandbox | undefined) =>
-  left !== undefined && right !== undefined && JSON.stringify(left) === JSON.stringify(right);
 
 interface AcpMcpContext {
   readonly servers: ReadonlyArray<EffectAcpSchema.McpServer>;
@@ -4281,7 +4243,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               }
             }),
           ).pipe(Effect.asVoid);
-        const garrsOsSandbox = acpGarrsOsSandbox(input.runtimePolicy, host.paths.baseDir);
         // A tool-call notification that was dropped may have named a path, so the calls it
         // could describe are recorded before the next message is read.
         const noteUndecodableNotification = Effect.fn("AcpAdapter.noteUndecodableNotification")(
@@ -4317,7 +4278,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             ...(mcpContext.processEnvironment === undefined
               ? {}
               : { processEnvironment: mcpContext.processEnvironment }),
-            ...(garrsOsSandbox === undefined ? {} : { osSandbox: garrsOsSandbox }),
             ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
             interruptPromptOnCancel: false,
             clientCapabilities: {
@@ -12100,9 +12060,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             interactionMode: turnInput.runtimePolicy.interactionMode,
             hasT3Mcp: mcpSession !== undefined,
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
-            ...(turnInput.runtimePolicy.instructions === undefined
-              ? {}
-              : { threadInstructions: turnInput.runtimePolicy.instructions }),
             hasBrowserTools: mcpSession?.capabilities?.has("preview") === true,
             ...(toolExposure === undefined ? {} : { toolExposure }),
           } satisfies T3AcpInstructionState;
@@ -12692,20 +12649,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             const restartAfterInterrupt = yield* restartRuntimeAfterTeardownIfRequired(
               turnInput.threadId,
             );
-            if (turnInput.runtimePolicy.garrs === true) {
-              const expected = acpGarrsOsSandbox(turnInput.runtimePolicy, host.paths.baseDir);
-              if (!sameOsSandbox(runtime.osSandbox, expected)) {
-                return yield* new AcpGarrsIsolationError({
-                  reason:
-                    "Garrs requires this agent to run inside its operating-system sandbox; the turn was not started.",
-                });
-              }
-              if ((yield* mcpSessions.read(turnInput.threadId)) === undefined) {
-                return yield* new AcpGarrsIsolationError({
-                  reason: "Garrs requires the T3 MCP server; the turn was not started.",
-                });
-              }
-            }
             const needsSessionActivation =
               (yield* Ref.get(activeSessionId)) !== requestedSessionId || restartAfterInterrupt;
             if (needsSessionActivation) {

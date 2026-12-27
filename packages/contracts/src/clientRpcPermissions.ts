@@ -16,7 +16,6 @@ import {
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
-import { GarrsControlInput } from "./garrs.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
@@ -99,13 +98,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.homeWidgetsApplyEdits]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRunNow]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRotateWebhookToken]: AuthOrchestrationOperateScope,
-  // Garrs settings are environment and project settings; running work operates providers.
-  [WS_METHODS.garrsUpdateConfig]: AuthSettingsWriteScope,
-  [WS_METHODS.garrsUpdateProjectBinding]: AuthSettingsWriteScope,
-  [WS_METHODS.garrsImportConfig]: AuthSettingsWriteScope,
-  [WS_METHODS.garrsMutateMemory]: AuthOrchestrationOperateScope,
-  [WS_METHODS.garrsStartConversation]: AuthOrchestrationOperateScope,
-  [WS_METHODS.garrsControl]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: AuthOrchestrationOperateScope,
   // An answer, a resume and a cancel each decide what a run's agents do next.
   [WS_METHODS.workflowsAnswer]: AuthOrchestrationOperateScope,
@@ -135,22 +127,12 @@ export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
-const decodeGarrsControl = Schema.decodeUnknownSync(GarrsControlInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 
 export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
-  if (method === WS_METHODS.garrsControl && input !== undefined) {
-    const { action } = decodeGarrsControl(input);
-    if (
-      action.type === "approve_commit" ||
-      action.type === "approve_push" ||
-      (action.type === "authorize" && (action.kind === "git_commit" || action.kind === "git_push"))
-    )
-      return [AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
-  }
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

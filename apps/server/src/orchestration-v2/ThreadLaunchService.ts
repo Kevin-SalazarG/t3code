@@ -63,9 +63,6 @@ import {
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
-import * as GarrsStore from "../garrs/GarrsStore.ts";
-import * as GarrsWorktreeSafety from "../garrs/GarrsWorktreeSafety.ts";
-import * as VcsProcess from "../vcs/VcsProcess.ts";
 import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { parseGitCloneProgressLine } from "../project/gitCloneProgress.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -153,8 +150,6 @@ export interface ThreadLaunchInput {
   readonly linkOrigin?: OrchestrationV2LinkOrigin;
   /** The parent there, when that environment's agent delegated this as a task. */
   readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
-  /** Server-created work shown inside this thread instead of in thread lists. */
-  readonly parentThreadId?: ThreadId;
   /** The thread whose agent asked for this launch. */
   readonly launchedFrom?: OrchestrationV2ThreadReference;
   /** The workflow run this thread is an agent step of. */
@@ -363,8 +358,6 @@ function failureDetail(error: unknown): string {
 
 const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
-  const garrs = yield* Effect.serviceOption(GarrsStore.GarrsStore);
-  const vcs = yield* Effect.serviceOption(VcsProcess.VcsProcess);
   const setupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const cloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
   const terminals = yield* TerminalManager.TerminalManager;
@@ -719,11 +712,6 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-    const garrsMember = Option.isNone(garrs)
-      ? null
-      : yield* garrs.value
-          .getThread(threadId)
-          .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
 
     const reused = input.reusedWorktree;
     const tracked = input.workspaceStrategy.type === "worktree" || reused !== undefined;
@@ -961,20 +949,6 @@ const make = Effect.gen(function* () {
             }
           }
         }
-        if (garrsMember !== null) {
-          if (Option.isNone(vcs))
-            return yield* mapError(
-              input,
-              "provision-worktree",
-              threadId,
-            )("Cannot verify checkout filters and submodules.");
-          const reason = yield* GarrsWorktreeSafety.worktreeSafety(
-            project.workspaceRoot,
-            startRef,
-          ).pipe(Effect.provideService(VcsProcess.VcsProcess, vcs.value));
-          if (reason !== null)
-            return yield* mapError(input, "provision-worktree", threadId)(reason);
-        }
         yield* setupTracker.stageStatus(threadId, "checkout", "running");
         // Set when a repository the project only contains could not get its worktree.
         let leftOutDetail: string | undefined;
@@ -1029,11 +1003,7 @@ const make = Effect.gen(function* () {
                     baseRefName,
                     path: null,
                   },
-                  {
-                    progress,
-                    preparedCheckout,
-                    ...(garrsMember === null ? {} : { disableHooks: true }),
-                  },
+                  { progress, preparedCheckout },
                 )
                 .pipe(
                   Effect.catchIf(
@@ -1272,7 +1242,7 @@ const make = Effect.gen(function* () {
       }
       yield* setupTracker.stageStatus(threadId, "setup-script", "running");
       const setup =
-        worktreePath === null || garrsMember !== null || (yield* projectCommandsNow) !== "permitted"
+        worktreePath === null || (yield* projectCommandsNow) !== "permitted"
           ? ({ status: "no-script" } as const)
           : yield* setupScripts
               .runForThread({
@@ -1787,9 +1757,6 @@ const make = Effect.gen(function* () {
                 : { importedNativeThread: input.importedNativeThread }),
               ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
-              ...(input.parentThreadId === undefined
-                ? {}
-                : { parentThreadId: input.parentThreadId }),
               ...(input.launchedFrom === undefined ? {} : { launchedFrom: input.launchedFrom }),
               ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
               createdBy: input.createdBy,

@@ -296,6 +296,7 @@ const migrationEntries = [
     () => import("./Migrations/078_DropOrchestrationEventCorrelationIndex.ts"),
   ],
   [79, "DelegatedRecoveryIndexes", () => import("./Migrations/079_DelegatedRecoveryIndexes.ts")],
+  // Databases recorded this name, and the history check refuses to open one that differs.
   [80, "GarrsCore", () => import("./Migrations/080_GarrsCore.ts")],
   [81, "ScheduledTaskThreadMode", () => import("./Migrations/081_ScheduledTaskThreadMode.ts")],
   [
@@ -548,6 +549,7 @@ const migrationEntries = [
     () => import("./Migrations/190_SharedSessionSubagentIndexes.ts"),
   ],
   [191, "LaunchNotices", () => import("./Migrations/191_LaunchNotices.ts")],
+  [192, "DropRetiredTables", () => import("./Migrations/192_DropRetiredTables.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

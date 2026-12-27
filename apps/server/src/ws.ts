@@ -1,6 +1,5 @@
 import * as ProjectIntegrationAuth from "./project/ProjectIntegrationAuth.ts";
 import * as ProjectIntegrations from "./project/ProjectIntegrations.ts";
-import * as GarrsService from "./garrs/GarrsService.ts";
 import {
   AcpRegistryOperationError,
   type AcpRegistryDisableProviderInput,
@@ -3737,7 +3736,6 @@ const layerWsRpc = (
 
         const integrationAuth = yield* ProjectIntegrationAuth.ProjectIntegrationAuth;
         const integrations = yield* ProjectIntegrations.ProjectIntegrations;
-        const garrs = yield* GarrsService.GarrsService;
         const handlers = RemainingWsRpcGroup.of({
           [WS_METHODS.projectIntegrationsSignIn]: (input) => integrationAuth.start(input),
           [WS_METHODS.projectIntegrationsWaitForSignIn]: (input) => integrationAuth.wait(input),
@@ -3747,23 +3745,6 @@ const layerWsRpc = (
           [WS_METHODS.projectIntegrationsGet]: ({ projectId }) => integrations.get(projectId),
           [WS_METHODS.projectIntegrationsUpdate]: (input) => integrations.update(input),
           [WS_METHODS.projectIntegrationsCatalog]: (input) => integrations.catalog(input),
-          [WS_METHODS.garrsGetConfig]: () => garrs.getConfig(),
-          [WS_METHODS.garrsUpdateConfig]: (input) => garrs.updateConfig(input),
-          [WS_METHODS.garrsGetProjectBinding]: (input) => garrs.getProjectBinding(input.projectId),
-          [WS_METHODS.garrsUpdateProjectBinding]: (input) => garrs.updateProjectBinding(input),
-          [WS_METHODS.garrsStartConversation]: (input) => garrs.startConversation(input),
-          [WS_METHODS.garrsSubscribeProject]: (input) => garrs.subscribeProject(input.projectId),
-          [WS_METHODS.garrsSubscribeWorkItem]: (input) => garrs.subscribeWorkItem(input.workItemId),
-          [WS_METHODS.garrsControl]: (input) =>
-            Effect.annotateCurrentSpan({ "garrs.work_item_id": input.workItemId }).pipe(
-              Effect.andThen(garrs.control(input)),
-            ),
-          [WS_METHODS.garrsExportConfig]: (input) => garrs.exportConfig(input.projectId),
-          [WS_METHODS.garrsImportConfig]: (input) => garrs.importConfig(input),
-          [WS_METHODS.garrsGetUsage]: (input) => garrs.getUsage(input),
-          [WS_METHODS.garrsListMemory]: (input) => garrs.listMemory(input.projectId),
-          [WS_METHODS.garrsMutateMemory]: (input) => garrs.mutateMemory(input),
-
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -5358,7 +5339,6 @@ export const layer = Layer.unwrap(
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const integrationAuth = yield* ProjectIntegrationAuth.ProjectIntegrationAuth;
     const integrations = yield* ProjectIntegrations.ProjectIntegrations;
-    const garrs = yield* GarrsService.GarrsService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
@@ -5415,7 +5395,6 @@ export const layer = Layer.unwrap(
                 Layer.mergeAll(
                   Layer.succeed(ProjectIntegrationAuth.ProjectIntegrationAuth, integrationAuth),
                   Layer.succeed(ProjectIntegrations.ProjectIntegrations, integrations),
-                  Layer.succeed(GarrsService.GarrsService, garrs),
                 ),
               ),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),

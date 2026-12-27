@@ -3718,11 +3718,6 @@ export const OrchestrationV2Command = Schema.Union([
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
-    /**
-     * Server-created work that lives inside another thread's view (a Garrs attempt).
-     * Honored only for `creationSource: "server"` and a parent in the same project.
-     */
-    parentThreadId: Schema.optional(ThreadId),
     /** Only the server sets this, for a thread another thread's agent launched. */
     launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */

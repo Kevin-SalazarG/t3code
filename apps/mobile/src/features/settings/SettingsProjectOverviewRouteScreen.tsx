@@ -45,7 +45,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
-import { ListRow } from "../../components/ui/ListRow";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { ProjectRepositoriesSection } from "./ProjectRepositoriesSection";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
@@ -60,7 +59,6 @@ export function SettingsProjectOverviewRouteScreen() {
   const environmentMenu = useSettingsEnvironmentMenu();
   const insets = useSafeAreaInsets();
   const [isRemoving, setIsRemoving] = useState(false);
-  const navigation = useNavigation();
   const removalPending = useRef(false);
   const startRemoval = () => {
     if (removalPending.current) return false;
@@ -71,6 +69,7 @@ export function SettingsProjectOverviewRouteScreen() {
     removalPending.current = false;
     setIsRemoving(false);
   };
+  const navigation = useNavigation();
   const {
     availableTargets,
     selectedTargets,
@@ -161,7 +160,6 @@ function ProjectOverviewContent(props: {
   });
   const [draftName, setDraftName] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const navigation = useNavigation();
   const allMembers = props.group.members.map((member) => member.project);
   const removableEnvironments = useEnvironmentsWithScope(allMembers, AuthOrchestrationOperateScope);
   const canRemoveGroup = props.members.every((member) =>
@@ -443,32 +441,6 @@ function ProjectOverviewContent(props: {
           />
         </SettingsSection>
       ) : null}
-
-      <SettingsSection title={gt`Garrs`}>
-        {props.members.map((member) => (
-          <ListRow
-            key={`${member.environmentId}:${member.id}`}
-            icon="person.2"
-            label={
-              props.members.length > 1
-                ? gt`Garrs on ${{
-                    environment:
-                      props.environments.find(
-                        (entry) => entry.environmentId === member.environmentId,
-                      )?.label ?? gt`this environment`,
-                  }}`
-                : gt`Garrs team`
-            }
-            description={gt`Chat with Garras, follow the team's work and control it.`}
-            onPress={() =>
-              navigation.navigate("SettingsGarrs", {
-                environmentId: member.environmentId,
-                projectId: member.id,
-              })
-            }
-          />
-        ))}
-      </SettingsSection>
 
       <SettingsSection title={gt`Checkouts`}>
         {props.members.map((member, index) => {

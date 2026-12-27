@@ -52,7 +52,6 @@ import {
   MessagesSquare,
   Plus,
   TerminalSquare,
-  UsersRound,
   Volume2Icon,
   VolumeOffIcon,
   WorkflowIcon,
@@ -679,8 +678,6 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
-    case "garrs":
-      return resolve(msg("Garrs"));
     case "subagents":
       return resolve(msg("Subagents"));
     case "issue":
@@ -785,8 +782,6 @@ function SurfaceIcon({
       );
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
-    case "garrs":
-      return <UsersRound className="size-3 shrink-0" />;
     case "subagents":
       return (
         <>

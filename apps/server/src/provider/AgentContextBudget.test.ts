@@ -1,4 +1,3 @@
-import * as GarrsService from "../garrs/GarrsService.ts";
 import * as ProjectIntegrations from "../project/ProjectIntegrations.ts";
 import * as ProjectGitHub from "../project/ProjectGitHubCredentials.ts";
 import * as SupabaseDatabase from "../project/SupabaseDatabase.ts";
@@ -319,7 +318,6 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(layerPeersAndHandoff),
   Layer.provide(
     Layer.mergeAll(
-      Layer.mock(GarrsService.GarrsService)({}),
       Layer.mock(ProjectIntegrations.ProjectIntegrations)({}),
       Layer.mock(ProjectGitHub.ProjectGitHubCredentials)({}),
       Layer.mock(SupabaseDatabase.SupabaseDatabase)({}),

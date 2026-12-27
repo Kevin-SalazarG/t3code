@@ -6055,30 +6055,6 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       turnInput: ProviderAdapter.ProviderAdapterTurnInput,
       variant: string | undefined,
     ) {
-      if (
-        turnInput.runtimePolicy.garrs === true &&
-        typeof turnInput.runtimePolicy.sandboxPolicy === "object" &&
-        turnInput.runtimePolicy.sandboxPolicy !== null &&
-        "type" in turnInput.runtimePolicy.sandboxPolicy &&
-        turnInput.runtimePolicy.sandboxPolicy.type === "readOnly"
-      ) {
-        return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-          driver: OPENCODE_PROVIDER,
-          detail: "OpenCode cannot guarantee Garrs read-only isolation.",
-        });
-      }
-      if (
-        turnInput.runtimePolicy.garrs === true &&
-        typeof turnInput.runtimePolicy.sandboxPolicy === "object" &&
-        turnInput.runtimePolicy.sandboxPolicy !== null &&
-        "type" in turnInput.runtimePolicy.sandboxPolicy &&
-        turnInput.runtimePolicy.sandboxPolicy.type === "workspaceWrite"
-      ) {
-        return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-          driver: OPENCODE_PROVIDER,
-          detail: "OpenCode cannot guarantee Garrs workspace isolation.",
-        });
-      }
       const mcpSession = yield* mcpSessions.read(turnInput.threadId);
       // OpenCode offers a session only the MCP servers of the directory it is in.
       const directory = state.directory;
@@ -6125,40 +6101,18 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           }),
         );
       }
-      if (turnInput.runtimePolicy.garrs === true) {
-        if (!mcpAvailable)
-          return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-            driver: OPENCODE_PROVIDER,
-            detail: "Garrs requires T3 MCP; it is unavailable to this OpenCode server.",
-          });
-        const servers = yield* client.mcp
-          .list({ location: { directory } })
-          .pipe(Effect.timeout(INVENTORY_TIMEOUT), Effect.option);
-        if (
-          servers._tag === "None" ||
-          !servers.value.data.some(
-            (server) => server.name === name && server.status.status === "connected",
-          )
-        ) {
-          return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-            driver: OPENCODE_PROVIDER,
-            detail: "Garrs requires T3 MCP; OpenCode has not connected to it.",
-          });
-        }
-      } else {
-        yield* prepareUserMcp(
-          state,
-          turnInput.threadId,
-          directory,
-          connection.external
-            ? mcpSession
-            : yield* McpProviderSession.withCommandsOnFirstUse(mcpSession, {
-                agent: "opencode",
-                cwd: directory,
-                environment: connection.environment,
-              }),
-        );
-      }
+      yield* prepareUserMcp(
+        state,
+        turnInput.threadId,
+        directory,
+        connection.external
+          ? mcpSession
+          : yield* McpProviderSession.withCommandsOnFirstUse(mcpSession, {
+              agent: "opencode",
+              cwd: directory,
+              environment: connection.environment,
+            }),
+      );
       const runtime = {
         agentFeedback: mcpAvailable ? (turnInput.agentFeedback ?? "off") : "off",
         harness: "OpenCode",
@@ -6170,7 +6124,6 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           mcpSession?.capabilities?.has("device") === true,
           mcpSession?.capabilities?.has("preview") === true,
         ),
-        turnInput.runtimePolicy.instructions,
         mcpAvailable
           ? 'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId>"]` before you end your turn. If it ends only after the user acts, such as approving a sign-in link you sent, also pass `needsUserAction: true`. Do not mark work you leave running, or PRs.'
           : undefined,

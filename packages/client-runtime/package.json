@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./state/garrs": "./src/state/garrs.ts",
     "./state/project-integrations": "./src/state/project-integrations.ts",
     "./thread-message-jump": "./src/threadMessageJump.ts",
     "./html-render-citation": "./src/htmlRenderCitation.ts",

@@ -363,7 +363,6 @@ const openHarness = Effect.fn("openHarness")(function* (
     session?: Record<string, unknown>;
     sdk?: Record<string, Record<string, unknown>>;
   } = {},
-  external = true,
 ) {
   const suffix = opts.suffix ?? "test";
   const sid = opts.sid ?? "root";
@@ -416,7 +415,7 @@ const openHarness = Effect.fn("openHarness")(function* (
         Effect.succeed({
           url: "http://test.invalid",
           version: "1.14.19",
-          external: external && opts.exitCode === undefined,
+          external: opts.exitCode === undefined,
           exitCode: opts.exitCode ?? null,
         }),
       createOpenCodeSdkClient: () => Effect.succeed(client),

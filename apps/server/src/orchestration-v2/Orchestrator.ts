@@ -5267,24 +5267,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
-    const parent =
-      command.parentThreadId === undefined || command.creationSource !== "server"
-        ? null
-        : yield* projectionStore.getThread(command.parentThreadId).pipe(
-            Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
-            Effect.mapError(
-              (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
-            ),
-          );
-    const lineage =
-      parent !== null && parent.projectId === command.projectId && parent.deletedAt === null
-        ? {
-            parentThreadId: parent.id,
-            relationshipToParent: "subagent" as const,
-            rootThreadId: parent.lineage.rootThreadId,
-          }
-        : { parentThreadId: null, relationshipToParent: null, rootThreadId: command.threadId };
-
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     // Clients hide groups while the setting is off. A thread one still asks to group starts ungrouped.
@@ -5330,7 +5312,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { launchedFrom: command.launchedFrom }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
-      lineage: { ...lineage, ...(command.workflowRun === undefined ? {} : { workflowStep: true }) },
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: command.threadId,
+        ...(command.workflowRun === undefined ? {} : { workflowStep: true }),
+      },
       forkedFrom: null,
       createdAt: now,
       updatedAt: now,

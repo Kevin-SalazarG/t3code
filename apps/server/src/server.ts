@@ -280,8 +280,6 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
-import * as GarrsService from "./garrs/GarrsService.ts";
-import * as GarrsStore from "./garrs/GarrsStore.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
 import * as BackgroundCompactionService from "./orchestration-v2/BackgroundCompactionService.ts";
@@ -1104,8 +1102,6 @@ const layerRoutesWithFeatures = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
-  // Garrs team work: outbox effects, run endings and recovery after a restart.
-  Layer.effectDiscard(GarrsService.GarrsService.pipe(Effect.flatMap((garrs) => garrs.start()))),
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
@@ -1123,8 +1119,6 @@ const layerRoutesWithFeatures = Layer.mergeAll(
     ),
   ),
   Layer.provideMerge(ProjectIntegrationStore.layer),
-  Layer.provide(GarrsService.layer.pipe(Layer.provide(GarrsStore.layer))),
-  Layer.provideMerge(GarrsStore.layer),
   Layer.provide(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
   ),

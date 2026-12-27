@@ -347,14 +347,6 @@ export class UsageService extends Context.Service<
   {
     readonly readSummary: (input: UsageSummaryInput) => Effect.Effect<UsageSummary, UsageReadError>;
     readonly refreshRates: Effect.Effect<UsagePricing>;
-    readonly readPriceContext: Effect.Effect<
-      {
-        readonly rates: RateTable;
-        readonly overrides: RateTable;
-        readonly pricing: UsagePricing;
-      },
-      UsageReadError
-    >;
     readonly readRates: Effect.Effect<RateTable | null>;
   }
 >()("t3/usage/UsageService") {}
@@ -788,16 +780,6 @@ export const make = Effect.gen(function* () {
         }),
     ),
   );
-
-  const readPriceContext = Effect.gen(function* () {
-    yield* ensureRates(false);
-    const settings = yield* readSettings;
-    return {
-      rates,
-      overrides: createOverrideRateTable(settings.usagePriceOverrides),
-      pricing: pricing(),
-    };
-  }).pipe(Effect.withSpan("UsageService.readPriceContext"));
 
   // Only enabled instances, and only those the user allowed; the rest are never read.
   const usageInstances = Effect.fn("UsageService.usageInstances")(function* <Config>(
@@ -2759,7 +2741,7 @@ export const make = Effect.gen(function* () {
     return summary;
   });
 
-  return { readSummary, refreshRates, readPriceContext, readRates, awaitPersisted } as const;
+  return { readSummary, refreshRates, readRates, awaitPersisted } as const;
 });
 
 const encodeRevisionPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

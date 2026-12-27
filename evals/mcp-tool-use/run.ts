@@ -13,7 +13,7 @@ import * as NodeZlib from "node:zlib";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as SecretRequest from "@t3tools/contracts/secretRequest";
 import { ComposerContextRecord } from "@t3tools/contracts/composerContext";
 import { DeviceOperationError, DeviceSummary } from "@t3tools/contracts/device";
@@ -34,7 +34,6 @@ import {
   PreviewAutomationError,
   PreviewAutomationUnavailableError,
 } from "@t3tools/contracts/previewAutomation";
-import { GarrsTaskId, GarrsWorkItemId } from "@t3tools/contracts/garrs";
 import { SupabaseDatabaseError } from "@t3tools/contracts/supabaseDatabase";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { PullRequestOperationError, PullRequestState } from "@t3tools/contracts/pullRequest";
@@ -72,11 +71,6 @@ import {
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
-import { defaultTeamConfig } from "../../apps/server/src/garrs/GarrsDomain.ts";
-import {
-  garrasInstructions,
-  memberInstructions,
-} from "../../apps/server/src/garrs/GarrsInstructions.ts";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import {
@@ -97,7 +91,6 @@ import { scrubFeedback } from "@t3tools/shared/telemetryScrub";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { ProjectIntegrationsToolkit } from "../../apps/server/src/mcp/toolkits/projectIntegrations/tools.ts";
-import { GarrsToolkit } from "../../apps/server/src/mcp/toolkits/garrs/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
@@ -431,7 +424,6 @@ export const McpToolUseCase = Schema.Struct({
   privacy: Schema.optional(Schema.Literals(["commit-safe", "private"])),
   setup: Schema.Struct({
     role: Schema.Literals(["top", "delegated-child", "native-subagent"]),
-    garrsRole: Schema.optional(Schema.Literals(["garras", "botas", "kex", "asta", "copito"])),
     /** Runs only on this harness, for cases whose right answer depends on it. */
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
     /** false: the project is on no forge T3 reads, so T3 hides its forge tools. */
@@ -605,7 +597,6 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   IssuesToolkit,
   DeviceToolkit,
   HtmlToolkit,
-  GarrsToolkit,
   ProjectIntegrationsToolkit,
   MessageToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
@@ -700,44 +691,13 @@ const visibleT3Tools = (options: {
  * `browser` say whether the thread holds the `device` and `preview` capabilities, as agent device
  * and browser access decide.
  */
-type GarrsEvalRole = false | true | "botas" | "kex" | "asta" | "copito";
-const garrsEvalInstructions = (role: Exclude<GarrsEvalRole, false>) =>
-  role === true
-    ? garrasInstructions(defaultTeamConfig())
-    : memberInstructions(defaultTeamConfig(), {
-        id: GarrsTaskId.make("eval-task"),
-        workItemId: GarrsWorkItemId.make("eval-work"),
-        projectId: ProjectId.make("project-api"),
-        planRevision: 1,
-        key:
-          role === "asta" ? "plan-1" : role === "copito" ? "copito-formal-review" : "diagnose-api",
-        agentId: role,
-        title: "Diagnose the API",
-        objective: "Investigate the timeout",
-        reason: "Backend owner",
-        inputs: [],
-        deliverables: ["Diagnosis"],
-        acceptanceCriteria: ["Evidence"],
-        dependsOn: [],
-        capability: "read",
-        status: "running",
-        statusReason: null,
-        generation: 0,
-        attemptCount: 1,
-        pinnedSelection: null,
-        pinnedBy: null,
-        completionArtifactId: null,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-01T00:00:00.000Z",
-      });
-
 const claudeQueryOptions = (
   model: Model,
   device = true,
   browser = true,
-  garrs: GarrsEvalRole = false,
   agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
 ) => {
+  // Refs whose text follows a capability read its flag; older ones ignore it.
   const input: Parameters<typeof makeClaudeQueryOptions>[0] & {
     readonly deviceToolsAvailable?: boolean;
     readonly browserToolsAvailable?: boolean;
@@ -750,7 +710,6 @@ const claudeQueryOptions = (
     agentFeedback,
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
-    ...(garrs ? { threadInstructions: garrsEvalInstructions(garrs) } : {}),
     // The evals serve every toolkit, the Home Screen widgets behind their flag included.
     homeWidgetsAvailable: true,
   };
@@ -762,10 +721,9 @@ export const t3SystemAppend = (
   model: Model,
   device = true,
   browser = true,
-  garrs: GarrsEvalRole = false,
   agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
 ) => {
-  const { systemPrompt } = claudeQueryOptions(model, device, browser, garrs, agentFeedback);
+  const { systemPrompt } = claudeQueryOptions(model, device, browser, agentFeedback);
   if (isRecord(systemPrompt) && systemPrompt.type === "preset" && systemPrompt.append) {
     return systemPrompt.append;
   }
@@ -854,7 +812,6 @@ export const buildBase = (
     readonly deviceAccess?: boolean;
     /** false: the thread has no agent browser access, so T3's text leaves the browser out. */
     readonly browserAccess?: boolean;
-    readonly garrs?: GarrsEvalRole;
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: AgentFeedbackMode;
     readonly arm?: Arm;
@@ -884,13 +841,7 @@ export const buildBase = (
   const append = options.nativeSubagent
     ? ""
     : forArm(
-        t3SystemAppend(
-          model,
-          options.deviceAccess,
-          options.browserAccess,
-          options.garrs,
-          options.agentFeedback,
-        ),
+        t3SystemAppend(model, options.deviceAccess, options.browserAccess, options.agentFeedback),
         options.arm,
       );
   const modelLine = `You are powered by the model named ${MODELS[model]}. The exact model ID is ${model}.`;
@@ -961,7 +912,6 @@ const buildCodexBase = (
     readonly deviceAccess?: boolean;
     /** false: the thread has no agent browser access, so T3's text leaves the browser out. */
     readonly browserAccess?: boolean;
-    readonly garrs?: GarrsEvalRole;
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: AgentFeedbackMode;
     readonly arm?: Arm;
@@ -1015,7 +965,6 @@ const buildCodexBase = (
       message(`<${key}>${forArm(entry.value, options.arm)}</${key}>`),
     ),
   );
-  if (options.garrs) input.push(message(garrsEvalInstructions(options.garrs)));
   const nativeTools = input
     .flatMap((item) =>
       item.type === "additional_tools" && Array.isArray(item.tools)
@@ -3902,7 +3851,6 @@ const main = Effect.gen(function* () {
     browserAccess: boolean,
     forge: boolean,
     agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
-    garrs: GarrsEvalRole = false,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -3915,7 +3863,6 @@ const main = Effect.gen(function* () {
               forge,
               deviceAccess,
               browserAccess,
-              garrs,
               agentFeedback,
               arm: flags.arm,
             }),
@@ -3931,7 +3878,6 @@ const main = Effect.gen(function* () {
               forge,
               deviceAccess,
               browserAccess,
-              garrs,
               agentFeedback,
               arm: flags.arm,
             });
@@ -3944,15 +3890,14 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.garrsRole ?? "none"}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}:none`, base]]);
+  const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}`, base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role = "top", device, browser, forge, feedback, garrs] = key.split(":") as [
+    const [role, device, browser, forge, feedback] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
-      string,
       string,
       string,
       string,
@@ -3966,11 +3911,6 @@ const main = Effect.gen(function* () {
         browser === "true",
         forge === "true",
         feedback as AgentFeedbackMode,
-        garrs === "garras"
-          ? true
-          : garrs === "botas" || garrs === "kex" || garrs === "asta" || garrs === "copito"
-            ? garrs
-            : false,
       ),
     );
   }

@@ -1,4 +1,3 @@
-import { GarrsAttemptId, GarrsWorkItemId } from "@t3tools/contracts/garrs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -12,21 +11,17 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Redacted from "effect/Redacted";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
-import * as ServerSettings from "../serverSettings.ts";
-import * as GarrsStore from "../garrs/GarrsStore.ts";
-import type { WorkAggregate } from "../garrs/GarrsDomain.ts";
-import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -85,13 +80,10 @@ const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
     snapshot: {
       getSnapshot: Effect.succeed({
-        driver: instanceId,
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
-      } as unknown as ServerProvider),
+      } as ServerProvider),
     },
   }) as ProviderInstance;
-
-const garrsMemberThreadId = ThreadId.make("garrs:w1-a1");
 
 const noWorkspace = { folders: [], extraRoots: [] };
 const trackedWorkspace = {
@@ -171,34 +163,6 @@ const layerWithPolicy = (
     Layer.provide(ServerSettings.layerTest(options?.settings ?? {}, policy)),
     Layer.provide(options?.agentEnvironment ?? AgentSourceControlEnvironment.layerNone),
     Layer.provide(options?.workspaceFolders ?? layerWorkspaceFoldersTest()),
-    Layer.provide(
-      Layer.mock(GarrsStore.GarrsStore)({
-        getThread: (threadId) =>
-          Effect.succeed(
-            threadId === garrsMemberThreadId
-              ? {
-                  threadId,
-                  projectId,
-                  agentId: "copito" as const,
-                  attemptId: GarrsAttemptId.make("read-attempt"),
-                  readOnly: true,
-                  instructions: "Review independently.",
-                  configRevision: 0,
-                }
-              : null,
-          ),
-        findAttemptById: () =>
-          Effect.succeed({ id: "read-attempt", workItemId: "read-work" } as never),
-        loadAggregate: () =>
-          Effect.succeed({
-            workItem: { status: "active", projectContexts: [] },
-            tasks: [{ id: "read-task", status: "running", generation: 0 }],
-            attempts: [
-              { id: "read-attempt", taskId: "read-task", status: "running", generation: 0 },
-            ],
-          } as unknown as WorkAggregate),
-      }),
-    ),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
         getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
@@ -331,70 +295,6 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       assert.equal(yield* modeFor(providerInstanceId, "auto-accept-edits"), "auto-accept-edits");
     }),
   );
-
-  it.effect("gives Garrs members their role brief and a read-only sandbox, and nobody else", () =>
-    Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
-      const now = yield* DateTime.now;
-      const ordinary = yield* policy.resolve({
-        thread: makeThread({ now, worktreePath: null }),
-        modelSelection,
-      });
-      assert.isUndefined(ordinary.instructions);
-      assert.isUndefined(ordinary.sandboxPolicy);
-
-      const member = yield* policy.resolve({
-        thread: { ...makeThread({ now, worktreePath: null }), id: garrsMemberThreadId },
-        modelSelection,
-      });
-      assert.include(member.instructions!, "Review independently.");
-      assert.deepEqual(member.sandboxPolicy, { type: "readOnly" });
-    }),
-  );
-
-  it.effect("rejects an unsupported provider selected after a Garrs thread was created", () =>
-    Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
-      const now = yield* DateTime.now;
-      for (const driver of [
-        "opencode",
-        "acpRegistry",
-        "antigravity",
-        "grok",
-        "fx",
-        "cursor",
-        "pi",
-        "muse",
-      ]) {
-        const selection = { instanceId: ProviderInstanceId.make(driver), model: "test" };
-        const error = yield* policy
-          .resolve({
-            thread: { ...makeThread({ now, worktreePath: null }), id: garrsMemberThreadId },
-            modelSelection: selection,
-          })
-          .pipe(Effect.flip);
-        assert.include(error.message, "only Claude and Codex");
-        const ordinary = yield* policy.resolve({
-          thread: makeThread({ now, worktreePath: null }),
-          modelSelection: selection,
-        });
-        assert.isUndefined(ordinary.garrs);
-        assert.isUndefined(ordinary.sandboxPolicy);
-      }
-    }),
-  );
-
-  it.effect("carries tracked folders only for a thread in the project's own checkout", () =>
-    Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
-      const now = yield* DateTime.now;
-      const resolve = (worktreePath: string | null) =>
-        policy.resolve({ thread: makeThread({ now, worktreePath }), modelSelection });
-
-      assert.deepEqual((yield* resolve(null)).workspace, trackedWorkspace);
-      assert.notProperty(yield* resolve("/work"), "workspace");
-    }),
-  );
 });
 
 it.layer(layerTaskFolderPolicy)("RuntimePolicyV2 in a task folder", (it) => {
@@ -461,292 +361,3 @@ it.layer(
     }),
   );
 });
-it.effect("restricts Garrs writers to an isolated checkout with Codex's filesystem sandbox", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const vcs = yield* VcsProcess.VcsProcess;
-    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "garrs-writer-policy-" });
-    const root = path.join(dir, "project");
-    const checkout = path.join(dir, "worktree");
-    yield* fs.makeDirectory(root);
-    const git = (args: ReadonlyArray<string>) =>
-      vcs.run({ operation: "RuntimePolicy.test", command: "git", cwd: root, args });
-    yield* git(["init", "--quiet"]);
-    yield* git([
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@example.com",
-      "commit",
-      "--quiet",
-      "--allow-empty",
-      "-m",
-      "base",
-    ]);
-    yield* git(["worktree", "add", "--quiet", "--detach", checkout]);
-    const writerId = ThreadId.make("garrs:writer");
-    const policyLayer = RuntimePolicy.layerFromProjectStore.pipe(
-      Layer.provide(layerWorkspaceFoldersTest()),
-      Layer.provide(ServerSettings.layerTest({})),
-      Layer.provide(AgentSourceControlEnvironment.layerNone),
-      Layer.provide(
-        Layer.mock(GarrsStore.GarrsStore)({
-          getThread: () =>
-            Effect.succeed({
-              threadId: writerId,
-              projectId,
-              agentId: "botas",
-              attemptId: GarrsAttemptId.make("writer-attempt"),
-              readOnly: false,
-              instructions: "Write only here.",
-              configRevision: 0,
-            }),
-          findAttemptById: () =>
-            Effect.succeed({ id: "writer-attempt", workItemId: "writer-work" } as never),
-          loadAggregate: () =>
-            Effect.succeed({
-              workItem: { status: "active" },
-              tasks: [{ id: "writer-task", status: "running", generation: 0 }],
-              attempts: [
-                { id: "writer-attempt", taskId: "writer-task", status: "running", generation: 0 },
-              ],
-            } as unknown as WorkAggregate),
-        }),
-      ),
-      Layer.provide(
-        Layer.mock(ProjectStore.ProjectStoreV2)({
-          get: () =>
-            Effect.succeedSome({
-              projectId,
-              title: "Project",
-              hasCustomTitle: false,
-              workspaceRoot: root,
-              trackedFolders: [],
-              defaultModelSelection: null,
-              defaultThreadEnvMode: null,
-              autoPull: false,
-              faviconPath: null,
-              projectIcon: null,
-              scripts: [],
-              pinnedAt: null,
-              archivedAt: null,
-              createdAt: "2026-06-21T00:00:00.000Z",
-              updatedAt: "2026-06-21T00:00:00.000Z",
-              deletedAt: null,
-            }),
-        }),
-      ),
-      Layer.provide(
-        Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
-          getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
-          listInstances: Effect.succeed([]),
-          listUnavailable: Effect.succeed([]),
-          streamChanges: Stream.empty,
-          subscribeChanges: Effect.never,
-        }),
-      ),
-    );
-    const policy = yield* Effect.provide(RuntimePolicy.RuntimePolicyV2, policyLayer);
-    const now = yield* DateTime.now;
-    const writer = { ...makeThread({ now, worktreePath: checkout }), id: writerId };
-    const safe = yield* policy.resolve({ thread: writer, modelSelection });
-    assert.deepEqual(safe.sandboxPolicy, {
-      type: "workspaceWrite",
-      writableRoots: [],
-      excludeSlashTmp: true,
-      excludeTmpdirEnvVar: true,
-      networkAccess: false,
-    });
-    assert.deepEqual(safe.garrsWriteDenyRoots, [
-      path.join(yield* fs.realPath(checkout), ".git"),
-      path.join(yield* fs.realPath(root), ".git"),
-    ]);
-    const sameRoot = yield* policy
-      .resolve({ thread: { ...writer, worktreePath: root }, modelSelection })
-      .pipe(Effect.flip);
-    assert.include(sameRoot.message, "isolated checkout");
-    const subdirectory = path.join(root, "subdirectory");
-    yield* fs.makeDirectory(subdirectory);
-    const nested = yield* policy
-      .resolve({ thread: { ...writer, worktreePath: subdirectory }, modelSelection })
-      .pipe(Effect.flip);
-    assert.include(nested.message, "isolated checkout");
-    const unsupported = yield* policy
-      .resolve({
-        thread: writer,
-        modelSelection: { instanceId: ProviderInstanceId.make("cursor"), model: "test" },
-      })
-      .pipe(Effect.flip);
-    assert.include(unsupported.message, "only Claude and Codex");
-  }).pipe(Effect.provide(VcsProcess.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
-);
-
-it.effect("grants Copito only validated project roots and rejects a substituted checkout", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const vcs = yield* VcsProcess.VcsProcess;
-    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "garrs-review-roots-" });
-    const first = path.join(dir, "first");
-    const second = path.join(dir, "second");
-    const alias = path.join(dir, "alias");
-    const secondId = ProjectId.make("project:second");
-    for (const root of [first, second]) {
-      yield* fs.makeDirectory(root);
-      yield* vcs.run({
-        operation: "RuntimePolicy.test",
-        command: "git",
-        cwd: root,
-        args: ["init", "--quiet"],
-      });
-      yield* vcs.run({
-        operation: "RuntimePolicy.test",
-        command: "git",
-        cwd: root,
-        args: [
-          "-c",
-          "user.name=Test",
-          "-c",
-          "user.email=test@example.com",
-          "commit",
-          "--quiet",
-          "--allow-empty",
-          "-m",
-          "base",
-        ],
-      });
-    }
-    yield* fs.symlink(second, alias);
-    const firstCanonical = yield* fs.realPath(first);
-    const secondCanonical = yield* fs.realPath(second);
-    const attemptId = GarrsAttemptId.make("attempt:review");
-    const workItemId = GarrsWorkItemId.make("work:review");
-    const reviewerId = ThreadId.make("garrs:review");
-    let aggregate = {
-      workItem: {
-        projectId,
-        status: "active",
-        access: "read_only",
-        projectRoot: firstCanonical,
-        repositoryIdentity: path.join(firstCanonical, ".git"),
-        projectContexts: [
-          {
-            projectId: secondId,
-            projectRoot: secondCanonical,
-            repositoryIdentity: path.join(secondCanonical, ".git"),
-          },
-        ],
-      },
-      tasks: [{ id: "review-task", status: "running", generation: 0 }],
-      attempts: [{ id: attemptId, taskId: "review-task", status: "running", generation: 0 }],
-    } as unknown as WorkAggregate;
-    const policyLayer = RuntimePolicy.layerFromProjectStore.pipe(
-      Layer.provide(layerWorkspaceFoldersTest()),
-      Layer.provide(ServerSettings.layerTest({})),
-      Layer.provide(AgentSourceControlEnvironment.layerNone),
-      Layer.provide(
-        Layer.mock(GarrsStore.GarrsStore)({
-          getThread: () =>
-            Effect.succeed({
-              threadId: reviewerId,
-              projectId,
-              agentId: "copito",
-              attemptId,
-              readOnly: true,
-              instructions: "Review",
-              configRevision: 0,
-            }),
-          findAttemptById: () => Effect.succeed({ id: attemptId, workItemId } as never),
-          loadAggregate: () => Effect.succeed(aggregate),
-        }),
-      ),
-      Layer.provide(
-        Layer.mock(ProjectStore.ProjectStoreV2)({
-          get: (id) =>
-            Effect.succeedSome({ workspaceRoot: id === projectId ? first : alias } as never),
-        }),
-      ),
-      Layer.provide(
-        Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
-          getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
-          listInstances: Effect.succeed([]),
-          listUnavailable: Effect.succeed([]),
-          streamChanges: Stream.empty,
-          subscribeChanges: Effect.never,
-        }),
-      ),
-    );
-    const policy = yield* Effect.provide(RuntimePolicy.RuntimePolicyV2, policyLayer);
-    const now = yield* DateTime.now;
-    const thread = { ...makeThread({ now, worktreePath: null }), id: reviewerId };
-    const resolved = yield* policy.resolve({ thread, modelSelection });
-    assert.deepEqual(resolved.garrsReadRoots, [firstCanonical, secondCanonical]);
-    assert.deepEqual(resolved.sandboxPolicy, { type: "readOnly" });
-    yield* fs.remove(alias);
-    yield* fs.symlink(first, alias);
-    const rejected = yield* policy.resolve({ thread, modelSelection }).pipe(Effect.flip);
-    assert.include(rejected.message, "repository changed");
-    yield* fs.remove(alias);
-    yield* fs.symlink(second, alias);
-    const firstCheckout = path.join(dir, "first-checkout");
-    const secondCheckout = path.join(dir, "second-checkout");
-    const workspace = (project: ProjectId, checkout: string, sha: string) => ({
-      projectId: project,
-      checkoutPath: checkout,
-      isolated: true,
-      baseSha: sha,
-    });
-    for (const [root, checkout] of [
-      [first, firstCheckout],
-      [second, secondCheckout],
-    ] as const) {
-      yield* vcs.run({
-        operation: "RuntimePolicy.test",
-        command: "git",
-        cwd: root,
-        args: ["worktree", "add", "--quiet", "--detach", checkout],
-      });
-    }
-    const firstHead = (yield* vcs.run({
-      operation: "RuntimePolicy.test",
-      command: "git",
-      cwd: first,
-      args: ["rev-parse", "HEAD"],
-    })).stdout.trim();
-    const secondHead = (yield* vcs.run({
-      operation: "RuntimePolicy.test",
-      command: "git",
-      cwd: second,
-      args: ["rev-parse", "HEAD"],
-    })).stdout.trim();
-    aggregate = {
-      ...aggregate,
-      workItem: {
-        ...aggregate.workItem,
-        projectId,
-        access: "write",
-        projectRoot: firstCanonical,
-        repositoryIdentity: path.join(firstCanonical, ".git"),
-        workspace: workspace(projectId, firstCheckout, firstHead),
-        projectContexts: [
-          {
-            projectId: secondId,
-            projectRoot: secondCanonical,
-            repositoryIdentity: path.join(secondCanonical, ".git"),
-            workspace: workspace(secondId, secondCheckout, secondHead),
-          },
-        ],
-      },
-    } as unknown as WorkAggregate;
-    const writeReview = yield* policy.resolve({
-      thread: { ...thread, worktreePath: firstCheckout },
-      modelSelection,
-    });
-    assert.deepEqual(writeReview.garrsReadRoots, [
-      yield* fs.realPath(firstCheckout),
-      yield* fs.realPath(secondCheckout),
-    ]);
-    assert.deepEqual(writeReview.sandboxPolicy, { type: "readOnly" });
-  }).pipe(Effect.provide(VcsProcess.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
-);

@@ -11315,18 +11315,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const checkoutWorkers = configuredCheckoutWorkers ?? defaultCheckoutWorkers(hostPlatform);
     // The cache clones a full checkout, so a sparse worktree uses Git's own checkout.
     const fastCheckout =
-      checkoutCache !== undefined &&
-      options?.fastCheckout === true &&
-      options?.disableHooks !== true &&
-      sparsePatterns === null;
+      checkoutCache !== undefined && options?.fastCheckout === true && sparsePatterns === null;
     const cacheGeneration = fastCheckout ? yield* checkoutCache.currentGeneration : 0;
-    const checkoutConfig = [
-      "-c",
-      `checkout.workers=${checkoutWorkers}`,
-      ...(options?.disableHooks === true
-        ? ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
-        : []),
-    ];
     // Each is set inside the uninterruptible step it records: a pending cancel surfaces as it ends,
     // so the cleanup below never deletes a branch this call did not create.
     let createdBranch = false;
@@ -11406,7 +11396,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           "GitVcsDriver.createWorktree",
           input.cwd,
           [
-            ...checkoutConfig,
+            "-c",
+            `checkout.workers=${checkoutWorkers}`,
             "worktree",
             "add",
             ...(sparsePatterns === null ? [] : ["--no-checkout"]),
@@ -11441,7 +11432,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 yield* executeGitWithStableDiagnostics(
                   "GitVcsDriver.createWorktree.checkout",
                   worktreePath,
-                  [...checkoutConfig, "checkout"],
+                  ["-c", `checkout.workers=${checkoutWorkers}`, "checkout"],
                   {
                     fallbackErrorDetail: "git checkout failed",
                     timeoutMs: null,

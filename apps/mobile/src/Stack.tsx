@@ -166,8 +166,6 @@ import {
 } from "./features/settings/SettingsOpenSourceLicensesRouteScreen";
 import { SettingsProjectGroupingRouteScreen } from "./features/settings/SettingsProjectGroupingRouteScreen";
 import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
-import { GarrsProjectRouteScreen } from "./features/garrs/GarrsProjectRouteScreen";
-import { GarrsWorkItemRouteScreen } from "./features/garrs/GarrsWorkItemRouteScreen";
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitsPooled";
 import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
 import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";
@@ -198,8 +196,6 @@ const { title: _compactBrandTitle, ...compactBrandHeaderOptions } = getCompactBr
 // route options stay plain objects because registerPresentedRoutes reads them at load.
 const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   Settings: msg("Settings"),
-  SettingsGarrs: msg("Garrs"),
-  SettingsGarrsWorkItem: msg("Work item"),
   SettingsEnvironments: msg("Environments"),
   SettingsEnvironmentDetail: msg("Environment"),
   SettingsAccess: msg("Sharing & access"),
@@ -445,16 +441,6 @@ const SETTINGS_SCREENS = {
   SettingsProjectOverview: createNativeStackScreen({
     screen: SettingsProjectOverviewRouteScreen,
     linking: "settings/project",
-    options: settingsPage(),
-  }),
-  SettingsGarrs: createNativeStackScreen({
-    screen: GarrsProjectRouteScreen,
-    linking: "settings/garrs/:environmentId/:projectId",
-    options: settingsPage(),
-  }),
-  SettingsGarrsWorkItem: createNativeStackScreen({
-    screen: GarrsWorkItemRouteScreen,
-    linking: "settings/garrs/:environmentId/:projectId/work/:workItemId",
     options: settingsPage(),
   }),
   SettingsKeyboard: createNativeStackScreen({

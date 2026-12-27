@@ -1559,15 +1559,6 @@ export const layer: Layer.Layer<
         projectConfig === undefined ? "" : projectIntegrationContext(projectConfig);
       const recreateResult = yield* Effect.result(restoreMissingWorktree(projection.thread));
       if (recreateResult._tag === "Failure") {
-        if (recreateResult.failure._tag === "GarrsWorktreeRecreateError") {
-          yield* settleStartFailure({
-            signal: "garrs-worktree-recreate-blocked",
-            title: "Garrs checkout unavailable",
-            error: recreateResult.failure,
-            message: recreateResult.failure.message,
-          });
-          return;
-        }
         if (input.willRetry === true) return yield* recreateResult.failure;
         const { worktreePath } = projection.thread;
         // Git can refuse the checkout, e.g. while the branch is checked out in the project folder.

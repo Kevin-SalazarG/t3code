@@ -64,12 +64,6 @@ import {
   normalizeClaudeTurnTokenUsage,
   type ClaudeLedgerUsage,
   type ClaudeModelLedger,
-  beginClaudeTurnCost,
-  completeClaudeTurnCost,
-  makeClaudeQueryCostState,
-  observeClaudeTurnCost,
-  type ClaudeQueryCostState,
-  type ClaudeTurnCostState,
 } from "../../provider/ClaudeTurnTokenUsage.ts";
 import {
   mcpElicitationOffersSessionApproval,
@@ -905,7 +899,6 @@ export interface ClaudeAgentSdkQueryPresetTools {
 export type ClaudeAgentSdkQueryTools = ClaudeAgentSdkQueryToolList | ClaudeAgentSdkQueryPresetTools;
 
 export const CLAUDE_READ_ONLY_ALLOWED_TOOLS = ["Read", "Glob", "Grep"] as const;
-const CLAUDE_GARRS_WRITE_TOOLS = [...CLAUDE_READ_ONLY_ALLOWED_TOOLS, "Bash"] as const;
 
 function claudeAgentSdkQueryToolsForSdk(
   tools: ClaudeAgentSdkQueryTools,
@@ -967,24 +960,6 @@ class ClaudeMcpRegistrationTimeoutError extends Schema.TaggedError<ClaudeMcpRegi
     return this.phase === "initialize"
       ? "Claude timed out while starting up. Retry the turn; if it keeps failing, check Claude and the server logs."
       : "Claude timed out while registering its MCP tools. Retry the turn; if it keeps failing, check Claude and the server logs.";
-  }
-}
-
-class ClaudeGarrsMcpUnavailableError extends Schema.TaggedError<ClaudeGarrsMcpUnavailableError>()(
-  "ClaudeGarrsMcpUnavailableError",
-  {},
-) {
-  override get message(): string {
-    return "Garrs requires its T3 MCP session; the Claude turn was not started.";
-  }
-}
-
-class ClaudeGarrsSandboxError extends Schema.TaggedError<ClaudeGarrsSandboxError>()(
-  "ClaudeGarrsSandboxError",
-  { reason: Schema.String },
-) {
-  override get message(): string {
-    return this.reason;
   }
 }
 
@@ -3082,9 +3057,6 @@ const subagentInstructions =
 
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
-  readonly garrs?: boolean;
-  readonly garrsReadRoots?: ReadonlyArray<string>;
-  readonly sandbox?: ClaudeQueryOptions["sandbox"];
   readonly modelCatalog?: ClaudeModelCatalog;
   readonly nativeThreadId: string;
   readonly title?: string;
@@ -3099,7 +3071,6 @@ export function makeClaudeQueryOptions(input: {
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
-  readonly threadInstructions?: string;
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's T3 MCP session holds the `preview` capability. */
   readonly browserToolsAvailable?: boolean;
@@ -3138,7 +3109,7 @@ export function makeClaudeQueryOptions(input: {
     // The SDK replaces this flag with options.settings, so it arrives read as sdkSettings.
     settings: _launchArgSettings,
     ...extraArgs
-  } = input.garrs === true || input.settings === undefined
+  } = input.settings === undefined
     ? {}
     : parseCliArgs(input.settings.launchArgs, claudeLaunchArgParseOptions).flags;
   // Claude Code overwrites its CLI append text with the SDK's initialize
@@ -3167,17 +3138,11 @@ export function makeClaudeQueryOptions(input: {
       ? undefined
       : (compiledSelection.settings as ClaudeSdkSettings);
   const querySettings =
-    input.garrs === true
-      ? ({
-          ...selectionSettings,
-          disableAllHooks: true,
-          env: { ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
-        } as ClaudeSdkSettings)
-      : selectionSettings === undefined
-        ? input.sdkSettings
-        : typeof input.sdkSettings === "object" && input.sdkSettings !== null
-          ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
-          : selectionSettings;
+    selectionSettings === undefined
+      ? input.sdkSettings
+      : typeof input.sdkSettings === "object" && input.sdkSettings !== null
+        ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
+        : selectionSettings;
   const autoCompactWindow =
     input.settings?.autoCompactWindow === undefined || input.settings.autoCompactWindow.length === 0
       ? undefined
@@ -3228,8 +3193,6 @@ export function makeClaudeQueryOptions(input: {
       : input.environment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
   const options: ClaudeAgentSdkQueryOptions = {
-    ...(input.garrs === true ? { settingSources: [], strictMcpConfig: true } : {}),
-    ...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
     model: compiledSelection.apiModelId,
     // T3 names threads; a supplied title skips Claude's redundant naming request.
     ...(input.title === undefined ? {} : { title: input.title }),
@@ -3251,7 +3214,7 @@ export function makeClaudeQueryOptions(input: {
     ...(input.allowedTools === undefined ? {} : { allowedTools: [...input.allowedTools] }),
     ...(input.disallowedTools === undefined ? {} : { disallowedTools: [...input.disallowedTools] }),
     ...(input.canUseTool === undefined ? {} : { canUseTool: input.canUseTool }),
-    ...(input.allowDangerouslySkipPermissions === true && input.garrs !== true
+    ...(input.allowDangerouslySkipPermissions === true
       ? { allowDangerouslySkipPermissions: true }
       : {}),
     ...(requestThinkingSummaries
@@ -3276,21 +3239,8 @@ export function makeClaudeQueryOptions(input: {
     ...(input.settings?.binaryPath
       ? { pathToClaudeCodeExecutable: input.settings.binaryPath }
       : {}),
-    ...(input.garrs === true
-      ? { env: { ...environment, ENABLE_CLAUDEAI_MCP_SERVERS: "false" } }
-      : environment === undefined
-        ? {}
-        : { env: environment }),
-    ...(input.mcpServers === undefined
-      ? {}
-      : {
-          mcpServers:
-            input.garrs === true
-              ? Object.fromEntries(
-                  Object.entries(input.mcpServers).filter(([name]) => name === "t3-code"),
-                )
-              : input.mcpServers,
-        }),
+    ...(environment === undefined ? {} : { env: environment }),
+    ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
     systemPrompt: {
       type: "preset" as const,
       preset: "claude_code" as const,
@@ -3312,7 +3262,6 @@ export function makeClaudeQueryOptions(input: {
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
-        ...(input.threadInstructions === undefined ? [] : [input.threadInstructions]),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
@@ -3348,14 +3297,9 @@ export function makeClaudeQueryOptions(input: {
   };
   const additionalDirectories = [
     ...(input.cwd === null ? [] : [input.cwd]),
-    ...(input.garrs === true ? [] : (input.workspace?.extraRoots ?? [])),
-    ...(input.attachmentsDir === undefined || (input.garrs === true && input.sandbox !== undefined)
-      ? []
-      : [input.attachmentsDir]),
-    ...(input.garrs === true && input.permissionMode === "dontAsk"
-      ? (input.garrsReadRoots ?? [])
-      : []),
-    ...(input.garrs === true ? [] : claudeLaunchArgDirectories(input.settings?.launchArgs)),
+    ...(input.workspace?.extraRoots ?? []),
+    ...(input.attachmentsDir === undefined ? [] : [input.attachmentsDir]),
+    ...claudeLaunchArgDirectories(input.settings?.launchArgs),
   ];
   const withDirectories =
     additionalDirectories.length === 0 ? options : { ...options, additionalDirectories };
@@ -3404,10 +3348,6 @@ const readClaudeAppendSystemPromptFile = Effect.fnUntraced(function* (input: {
 
 export const CLAUDE_T3_MCP_TOOL_WILDCARD = "mcp__t3-code__*";
 
-// The Garrs tool writes only Garrs coordination state, never the workspace; the server checks
-// each caller's role, so read-only team members keep it.
-const CLAUDE_GARRS_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = ["mcp__t3-code__garrs"];
-
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapter.test.ts checks this.
 export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__orchestrator_capabilities",
@@ -3444,7 +3384,6 @@ export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
-  readonly garrs?: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
@@ -3456,16 +3395,15 @@ export function claudeMcpQueryOverrides(input: {
     return input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools };
   }
   const tools = session.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
-  const mcpAllowedTools =
-    input.readOnlySandbox || input.garrs === true
-      ? [...CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS, ...CLAUDE_GARRS_MCP_ALLOWED_TOOLS]
-      : [CLAUDE_T3_MCP_TOOL_WILDCARD];
+  const mcpAllowedTools = input.readOnlySandbox
+    ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
+    : [CLAUDE_T3_MCP_TOOL_WILDCARD];
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
-      ...(input.garrs === true ? {} : claudeUserMcpServers(tools.servers)),
+      ...claudeUserMcpServers(tools.servers),
       [CLAUDE_T3_MCP_SERVER]: {
         type: "http",
         url: session.endpoint,
@@ -4570,7 +4508,6 @@ export interface ClaudeRuntimeQueryPolicy {
   readonly allowedTools?: ReadonlyArray<string>;
   readonly allowDangerouslySkipPermissions?: true;
   readonly installPermissionCallback: boolean;
-  readonly sandbox?: ClaudeQueryOptions["sandbox"];
 }
 
 const CLAUDE_BYPASS_FULLY_AVAILABLE: ClaudeBypassAvailability = {
@@ -4582,38 +4519,6 @@ export function claudeRuntimeQueryPolicyForRuntimePolicy(
   runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
   availability: ClaudeBypassAvailability = CLAUDE_BYPASS_FULLY_AVAILABLE,
 ): ClaudeRuntimeQueryPolicy {
-  if (
-    runtimePolicy.garrs === true &&
-    sandboxPolicyKindForClaudeRuntimePolicy(runtimePolicy) === "workspaceWrite"
-  ) {
-    return {
-      permissionMode: "dontAsk",
-      tools: CLAUDE_GARRS_WRITE_TOOLS,
-      allowedTools: CLAUDE_GARRS_WRITE_TOOLS,
-      installPermissionCallback: false,
-      // File tools run outside Claude's shell sandbox, so writers get Bash instead of Edit/Write.
-      sandbox: {
-        enabled: true,
-        failIfUnavailable: true,
-        autoAllowBashIfSandboxed: true,
-        allowUnsandboxedCommands: false,
-        excludedCommands: [],
-        enableWeakerNestedSandbox: false,
-        enableWeakerNetworkIsolation: false,
-        allowAppleEvents: false,
-        filesystem: {
-          allowWrite: runtimePolicy.cwd === null ? [] : [runtimePolicy.cwd],
-          denyWrite: [...(runtimePolicy.garrsWriteDenyRoots ?? [])],
-        },
-        network: {
-          allowedDomains: [],
-          allowUnixSockets: [],
-          allowAllUnixSockets: false,
-          allowLocalBinding: false,
-        },
-      },
-    };
-  }
   const requestedMode = permissionModeForClaudeRuntimePolicy(runtimePolicy);
   const downgraded = requestedMode === "bypassPermissions" && availability.bypassDisabled;
   const permissionMode = downgraded
@@ -4816,7 +4721,6 @@ function claudeRuntimeQueryPolicyKey(policy: ClaudeRuntimeQueryPolicy): string {
     allowedTools: policy.allowedTools,
     allowDangerouslySkipPermissions: policy.allowDangerouslySkipPermissions,
     installPermissionCallback: policy.installPermissionCallback,
-    sandbox: policy.sandbox,
   });
 }
 
@@ -6637,8 +6541,6 @@ interface ActiveClaudeTurnContext {
   // Ledger growth of the steered segments; undefined once any segment's growth is unknown.
   steeredLedgerUsage: ClaudeLedgerUsage | undefined;
   readonly rootModels: Set<string>;
-  readonly reportedCost: ClaudeTurnCostState;
-  readonly costHasOverlappingWork: boolean;
   readonly subagentsByTaskId: Map<string, ActiveClaudeSubagent>;
   readonly subagentsByToolUseId: Map<string, ActiveClaudeSubagent>;
   readonly promptUuid: string | null;
@@ -6740,7 +6642,6 @@ interface ClaudeLiveQueryContext {
   /** Leaves out what may change without ending background work: folders and renewed tokens. */
   readonly backgroundWorkPolicyKey: string;
   readonly mcpToolsFingerprint: string | undefined;
-  readonly reportedCost: ClaudeQueryCostState;
   selection: CompiledClaudeModelSelection;
   // A model change made during a turn; applied when the turn settles, before a wake can start.
   pendingSelection: CompiledClaudeModelSelection | undefined;
@@ -7775,40 +7676,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const queryPolicyForTurn = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterTurnInput,
         ) {
-          if (turnInput.runtimePolicy.garrs === true) {
-            if (
-              sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "workspaceWrite"
-            ) {
-              const cwd = turnInput.runtimePolicy.cwd;
-              const denied = turnInput.runtimePolicy.garrsWriteDenyRoots ?? [];
-              if (cwd === null)
-                return yield* new ClaudeGarrsSandboxError({
-                  reason: "Garrs requires a verified checkout before sandboxed writing.",
-                });
-              const canonical = yield* fileSystem.realPath(cwd).pipe(Effect.option);
-              if (
-                Option.isNone(canonical) ||
-                canonical.value !== cwd ||
-                denied.length < 2 ||
-                !denied.includes(path.join(cwd, ".git")) ||
-                [cwd, ...denied].some(
-                  (root) => !path.isAbsolute(root) || root.includes("\0") || /[*?[\]]/.test(root),
-                )
-              )
-                return yield* new ClaudeGarrsSandboxError({
-                  reason:
-                    "Garrs requires canonical checkout and Git metadata paths without sandbox wildcards.",
-                });
-              for (const root of denied) {
-                const actual = yield* fileSystem.realPath(root).pipe(Effect.option);
-                if (Option.isNone(actual) || actual.value !== root)
-                  return yield* new ClaudeGarrsSandboxError({
-                    reason: "Garrs cannot verify its protected Git metadata paths.",
-                  });
-              }
-            }
-            return claudeRuntimeQueryPolicyForRuntimePolicy(turnInput.runtimePolicy);
-          }
           if (
             permissionModeForClaudeRuntimePolicy(turnInput.runtimePolicy) !== "bypassPermissions"
           ) {
@@ -12335,14 +12202,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             requested.status === "interrupted" && retryBudgetFailure !== undefined
               ? { ...requested, status: "failed" as const, failure: retryBudgetFailure }
               : requested;
-          const hasSubagents =
-            input.context.subagentsByTaskId.size > 0 || input.context.subagentsByToolUseId.size > 0;
-          const reportedCost = completeClaudeTurnCost(
-            input.context.reportedCost,
-            input.status === "completed" && input.result?.subtype === "success",
-            input.result !== undefined,
-            hasSubagents || input.context.costHasOverlappingWork,
-          );
           input.context.steersClosed = true;
           if ((yield* Ref.get(activeTurn))?.providerTurnId === input.context.providerTurnId) {
             yield* reportStartupPhase(undefined);
@@ -12649,7 +12508,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   ...(promptDropped ? { promptDropped: true as const } : {}),
                   turnTokenUsage: normalizeClaudeTurnTokenUsage(
                     input.result,
-                    hasSubagents,
+                    input.context.subagentsByTaskId.size > 0 ||
+                      input.context.subagentsByToolUseId.size > 0,
                     input.status,
                     input.context.steeredSegmentUsage,
                     {
@@ -12662,7 +12522,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                               resultLedgerUsage.get(input.result),
                             ),
                           }),
-                      ...(reportedCost === undefined ? {} : { reportedCost }),
                     },
                   ),
                 },
@@ -13988,7 +13847,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             (yield* Ref.get(activeTurn)) ??
             (yield* settledTurnForSubagentFrame(liveQuery.nativeThreadId, message));
           if (context === null) {
-            if (message.type === "result") liveQuery.reportedCost.totalUsd = null;
             if (isClaudeLocalCommandEcho(message) || isClaudeConversationNotFoundResult(message)) {
               return;
             }
@@ -14297,8 +14155,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const event = message.event;
             const reasoning = context.reasoning;
             if (event.type === "message_start") {
-              if (input.replayed !== true && typeof event.message.model === "string")
-                context.rootModels.add(event.message.model);
               reasoning.messageId = event.message.id;
               reasoning.streamBlocks.clear();
               context.assistant.streamBlocks.clear();
@@ -14994,7 +14850,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const parentToolUseId = message.parent_tool_use_id;
             const snapshotModel =
               typeof message.message.model === "string" ? message.message.model.trim() : "";
-            if (parentToolUseId === null) context.rootModels.add(snapshotModel);
             // "<synthetic>" identifies CLI notices, not the subagent model.
             const model =
               snapshotModel.length === 0 || snapshotModel === "<synthetic>"
@@ -15752,7 +15607,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (resultsReportingNewContextWindow.has(message) && contextUsage !== undefined) {
               yield* emitContextUsage(context, contextUsage);
             }
-            if (input.replayed !== true) observeClaudeTurnCost(context.reportedCost, message);
             const completedAt = yield* DateTime.now;
             const interrupted = (yield* Ref.get(interruptedTurns)).has(context.providerTurnId);
             const wasSteered = (yield* Ref.get(steeredTurns)).has(context.providerTurnId);
@@ -17130,9 +16984,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           if (mcpSession?.refreshGatewayTools && !isClaudeProviderContinuationTurn(turnInput)) {
             mcpSession = yield* mcpSession.refreshGatewayTools(turnInput.appThread);
           }
-          if (turnInput.runtimePolicy.garrs === true && mcpSession === undefined) {
-            return yield* new ClaudeGarrsMcpUnavailableError();
-          }
           // Claude Code defers its goal Stop hook only for its own background tasks, so a goal
           // re-prompts in a loop while T3 work that will wake this thread is still running.
           const onStop: HookCallback = (hookInput) =>
@@ -17154,7 +17005,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
-            ...(turnInput.runtimePolicy.garrs === true ? { garrs: true } : {}),
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
             ...(queryPolicy.allowedTools === undefined
@@ -17448,10 +17298,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
-            ...(turnInput.runtimePolicy.garrs === true ? { garrs: true } : {}),
-            ...(turnInput.runtimePolicy.garrsReadRoots === undefined
-              ? {}
-              : { garrsReadRoots: turnInput.runtimePolicy.garrsReadRoots }),
             modelCatalog: catalog,
             nativeThreadId,
             title: turnInput.appThread.title,
@@ -17481,7 +17327,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               hostPlatform,
             ),
             tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
-            ...(queryPolicy.sandbox === undefined ? {} : { sandbox: queryPolicy.sandbox }),
             ...(mcpOverrides.allowedTools === undefined
               ? {}
               : { allowedTools: mcpOverrides.allowedTools }),
@@ -17490,9 +17335,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : { mcpServers: mcpOverrides.mcpServers }),
             browserToolsAvailable: mcpSession?.capabilities?.has("preview") === true,
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
-            ...(turnInput.runtimePolicy.instructions === undefined
-              ? {}
-              : { threadInstructions: turnInput.runtimePolicy.instructions }),
             homeWidgetsAvailable: Option.exists(
               yield* Effect.serviceOption(FeatureFlags.FeatureFlags),
               (flags) => flags.homeWidgets,
@@ -17610,7 +17452,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             queryPolicyKey: openedQueryPolicyKey,
             backgroundWorkPolicyKey,
             mcpToolsFingerprint: mcpSession?.tools?.fingerprint,
-            reportedCost: makeClaudeQueryCostState(),
             selection: compiledSelection,
             pendingSelection: undefined,
             program,
@@ -18129,15 +17970,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               steersClosed: false,
               steeredLedgerUsage: { inputTokens: 0, outputTokens: 0 },
               rootModels: new Set(),
-              reportedCost: beginClaudeTurnCost(
-                querySession.reportedCost,
-                /^\/clear(?:\s|$)/.test(turnInput.message.text.trim()),
-              ),
-              costHasOverlappingWork:
-                isClaudeProviderContinuationTurn(turnInput) ||
-                [...(yield* Ref.get(sessionSubagentsByTaskId)).values()].some(
-                  (member) => member.task.status === "running",
-                ),
               subagentsByTaskId: new Map(),
               subagentsByToolUseId: new Map(),
               promptUuid,

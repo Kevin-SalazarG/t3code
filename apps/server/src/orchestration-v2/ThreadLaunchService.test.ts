@@ -54,9 +54,6 @@ const codexAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
 interface LaunchFixtureOptions {
   readonly workspaceRoot: string;
   readonly runSetup?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]["runForThread"];
-  readonly garrsThread?: boolean;
-  readonly garrsUnsafeCheckout?: boolean;
-  readonly generateTitle?: TextGeneration.TextGeneration["Service"]["generateThreadTitle"];
   readonly taskFolders?: Layer.Layer<TaskFolders.TaskFolders>;
   readonly generateBranchName?: TextGeneration.TextGeneration["Service"]["generateBranchName"];
   readonly serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];

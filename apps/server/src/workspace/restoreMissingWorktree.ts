@@ -13,7 +13,6 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
-import * as GarrsStore from "../garrs/GarrsStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -36,15 +35,6 @@ export class WorktreeRecreateError extends Schema.TaggedError<WorktreeRecreateEr
 ) {
   override get message(): string {
     return `Could not recreate the worktree for branch '${this.branch}' at ${this.worktreePath}.`;
-  }
-}
-
-export class GarrsWorktreeRecreateError extends Schema.TaggedError<GarrsWorktreeRecreateError>()(
-  "GarrsWorktreeRecreateError",
-  { worktreePath: Schema.String },
-) {
-  override get message(): string {
-    return "Garrs cannot recreate a missing checkout automatically; inspect the worktree and start a new work item.";
   }
 }
 
@@ -158,7 +148,6 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
   const projects = yield* ProjectService.ProjectService;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
-  const garrs = yield* Effect.serviceOption(GarrsStore.GarrsStore);
   const serverConfig = yield* ServerConfig.ServerConfig;
 
   // Storage cleanup prunes idle No project folders, which have no branch to restore from.
@@ -447,12 +436,6 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
         Effect.mapError((cause) => new WorktreeRecreateError({ worktreePath, branch, cause })),
       );
     } else {
-      const membership = Option.isNone(garrs)
-        ? null
-        : yield* garrs.value
-            .getThread(thread.id)
-            .pipe(Effect.orElseSucceed(() => "unavailable" as const));
-      if (membership !== null) return yield* new GarrsWorktreeRecreateError({ worktreePath });
       yield* Effect.logWarning("recreating missing worktree", {
         threadId: thread.id,
         worktreePath,
@@ -477,8 +460,7 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
 type RestoreError =
   | WorktreeRecreateError
   | WorktreeRecreateNoBaseError
-  | TaskFolders.TaskFolderCheckoutBlockedError
-  | GarrsWorktreeRecreateError;
+  | TaskFolders.TaskFolderCheckoutBlockedError;
 
 export class ThreadWorktreeRestore extends Context.Service<
   ThreadWorktreeRestore,
