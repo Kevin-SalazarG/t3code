@@ -1,6 +1,5 @@
 import Constants from "expo-constants";
 import { type ReleaseChannel, releaseResourceAttributes } from "@t3tools/shared/releaseResource";
-import { productTelemetryEnabled } from "@t3tools/shared/otelEnvironment";
 import * as RelayTracing from "@t3tools/shared/relayTracing";
 
 import { hasTracingPublicConfig, resolveCloudPublicConfig } from "../cloud/publicConfig";
@@ -26,7 +25,7 @@ const RELEASE_CHANNEL_BY_VARIANT: Readonly<Record<string, ReleaseChannel | undef
 
 export function resolveTracingConfig(): TracingConfig | null {
   const config = resolveCloudPublicConfig();
-  if (!productTelemetryEnabled || !hasTracingPublicConfig(config)) {
+  if (!hasTracingPublicConfig(config)) {
     return null;
   }
   const { tracesUrl, tracesDataset, tracesToken } = config.observability;

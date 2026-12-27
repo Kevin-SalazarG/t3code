@@ -348,8 +348,6 @@ const isCiEnvironment = (env: Readonly<Record<string, string | undefined>>) =>
     return value !== undefined && value !== "" && value !== "false" && value !== "0";
   });
 
-export const productTelemetryEnabled: boolean = false;
-
 /**
  * The tier a host runs at and what locks it. Precedence: managed policy, `DO_NOT_TRACK`,
  * `T3CODE_TELEMETRY_ENABLED=false`, `T3CODE_TELEMETRY_TIER`, `T3CODE_TELEMETRY_ENABLED=true`,

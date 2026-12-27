@@ -1,4 +1,3 @@
-import { productTelemetryEnabled } from "@t3tools/shared/otelEnvironment";
 import Constants from "expo-constants";
 import { Observe } from "expo-observe";
 
@@ -6,8 +5,7 @@ import { Observe } from "expo-observe";
 const relayUrl: unknown = Constants.expoConfig?.extra?.relay?.url;
 const appVariant: unknown = Constants.expoConfig?.extra?.appVariant;
 
-export const crashReportingAvailable =
-  productTelemetryEnabled && typeof relayUrl === "string" && relayUrl.trim() !== "";
+export const crashReportingAvailable = typeof relayUrl === "string" && relayUrl.trim() !== "";
 
 interface PromiseRejectionTracker {
   readonly enablePromiseRejectionTracker?: (options: {

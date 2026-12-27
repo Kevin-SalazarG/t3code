@@ -1,4 +1,3 @@
-import { productTelemetryEnabled } from "@t3tools/shared/otelEnvironment";
 import {
   clerkFrontendApiHostnameFromPublishableKey,
   relayClerkTokenOptions,
@@ -111,7 +110,6 @@ export function setClientLabsReader(read: () => ReadonlyArray<string>): void {
 export const getClientLabs = () => (clientTelemetryTier === "full" ? readClientLabs() : []);
 
 export function relayTelemetryEnabled(): boolean | null {
-  if (!productTelemetryEnabled) return false;
   if (typeof window === "undefined") return true;
   if (window.desktopBridge) {
     desktopRelayTelemetry ??= window.desktopBridge.getRelayTelemetryEnabled();

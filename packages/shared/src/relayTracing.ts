@@ -15,8 +15,6 @@ import * as OtlpSerialization from "effect/observability/OtlpSerialization";
 import * as OtlpTracer from "effect/observability/OtlpTracer";
 import { scrubErrorTag } from "./telemetryScrub.ts";
 
-import { productTelemetryEnabled } from "./otelEnvironment.ts";
-
 export interface RelayClientTracingConfig {
   readonly tracesUrl: string;
   readonly tracesDataset: string;
@@ -247,7 +245,7 @@ export function layer(
   resource: RelayClientTracingResource,
   options?: { readonly consent?: RelayTracingConsent },
 ): Layer.Layer<never, never, HttpClient.HttpClient> {
-  if (!productTelemetryEnabled || config === null) {
+  if (config === null) {
     return Layer.succeed(RelayClientTracer, Option.none());
   }
   const consent = options?.consent ?? { current: () => 0, update: () => {} };

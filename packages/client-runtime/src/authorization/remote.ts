@@ -9,7 +9,6 @@ import {
 } from "@t3tools/contracts/auth";
 import type { ClientConnectionMethod } from "@t3tools/contracts/baseSchemas";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
-import { productTelemetryEnabled } from "@t3tools/shared/otelEnvironment";
 import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -65,7 +64,6 @@ export const appendClientAnalyticsParams = Effect.fnUntraced(function* (
   clientMetadata: AuthClientPresentationMetadata | undefined,
   connectionMethod?: ClientConnectionMethod,
 ) {
-  if (!productTelemetryEnabled) return;
   const analytics = yield* ClientCapabilities.AnalyticsDevice;
   if (analytics.enabled?.() === false) return;
   const set = (name: (typeof CLIENT_ANALYTICS_PARAMS)[number], value: string) =>

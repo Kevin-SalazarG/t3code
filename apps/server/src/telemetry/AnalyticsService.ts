@@ -659,28 +659,3 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(AnalyticsService, make);
-
-const disabledStatus: ServerTelemetryStatus = {
-  effectiveTier: "off",
-  configuredTier: "off",
-  lockedBy: "environment",
-  lockDetail: "kev",
-};
-
-export const layerDisabled = Layer.succeed(AnalyticsService, {
-  status: Effect.succeed(disabledStatus),
-  statusChanges: Stream.make(disabledStatus).pipe(Stream.concat(Stream.never)),
-  recordError: () => Effect.succeed(false),
-  setTier: () =>
-    Effect.fail(
-      new TelemetryLockedError({
-        lockedBy: "environment",
-        lockDetail: "kev",
-        effectiveTier: "off",
-      }),
-    ),
-  watchOwners: () => Effect.void,
-  record: Effect.fn("AnalyticsService.recordDisabled")(() => Effect.succeed(false)),
-  recordOwners: Effect.fn("AnalyticsService.recordOwnersDisabled")(() => Effect.void),
-  flush: Effect.void,
-});

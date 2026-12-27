@@ -104,15 +104,6 @@ const sentBy = <E>(
     });
   });
 
-it.effect("the kev runtime does not queue analytics", () =>
-  Effect.gen(function* () {
-    const analytics = yield* AnalyticsService.AnalyticsService;
-    assert.isFalse(yield* analytics.record("test.product-event"));
-    yield* analytics.recordOwners([{ source: "connect", ownerId: "a".repeat(64) }], "client");
-    yield* analytics.flush;
-  }).pipe(Effect.provide(AnalyticsService.layerDisabled)),
-);
-
 const eventNames = (batch: SentBatch) => batch.events.map((event) => event.event);
 
 // A provider turn with fields only Full may send.

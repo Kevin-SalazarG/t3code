@@ -5,7 +5,7 @@ import {
   nodeProcessRuntimeAttributes,
   processServiceInstanceId,
 } from "@t3tools/shared/observability";
-import { isRelayTracingEnabled, productTelemetryEnabled } from "@t3tools/shared/otelEnvironment";
+import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
 import * as RelayTracing from "@t3tools/shared/relayTracing";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -27,7 +27,6 @@ export const allowedFor = (
   policy: ManagedPolicySummary | undefined,
   configuredTier?: TelemetryTier,
 ) =>
-  productTelemetryEnabled &&
   policy?.limits?.telemetry !== false &&
   env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING !== "1" &&
   isRelayTracingEnabled(env, { configuredTier });

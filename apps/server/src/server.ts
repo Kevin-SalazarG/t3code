@@ -1022,7 +1022,11 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
     ).pipe(
       Layer.provideMerge(
         // The secret store lets analytics read the linked account again after an opt-in.
-        AnalyticsService.layerDisabled,
+        AnalyticsService.layer.pipe(
+          Layer.provide(ManagedPolicy.layer),
+          Layer.provide(layerServerSettings),
+          Layer.provide(ServerSecretStore.layer),
+        ),
       ),
     ),
   ),
